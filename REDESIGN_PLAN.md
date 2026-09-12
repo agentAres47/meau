@@ -15,7 +15,7 @@ Consolidates `UI_REDESIGN_PROMPT.md` + `HOME_SCREEN_REDESIGN_PROMPT.md` + `SIGNU
 - **Custom branded markers:** pickup, destination, and a premium driver-marker icon where applicable.
 - **Fare slider moves** off the home screen into a drawer that appears after the user taps **Find Rides**, right before ride options.
 - **Admin = in-app**, entered via a barely-visible gear top-left on the **welcome/landing screen** (before Amizone auth — admin is not an Amity student). Gear → id/pwd screen → admin dashboard. **All admin functionality is protected server-side** (see security model below) — the password is never in the app bundle.
-- **Tagline → "Find your Humsafar."**
+- **Tagline → "Going your way."** (superseded "Find your Humsafar", dropped 12 Sep 2026 — it read as a dating app)
 - **Accent change is intentional** — regenerate icon/splash to the pink accent.
 
 ---
@@ -35,7 +35,7 @@ Already present: gesture-handler, reanimated, expo-image-picker, async-storage.
 - Rewrite `theme/tokens.ts` to the new dark palette + glass tokens + type scale + radii (glass corners 20–28px) + soft-shadow tokens + **motion tokens** (durations 150–300ms, standard spring configs, standard ease).
 - New primitives in `components/`: `Glass`/`GlassCard` — **platform-adaptive** (iOS `BlurView` / Android translucent, via `Platform.select`), with an `overMap` variant that forces faux on both; a gradient `Screen` background wrapper; updated `Button` (pill primary, glass secondary, circular glass icon buttons) with the standard press-scale; `Card` → glass with lift-on-touch. A reusable `Pressable`-wrapper for press-scale/lift so the microinteraction is one import, not re-hand-rolled per screen. Reskin the shared components so **every screen lifts automatically** (they're already centralized — big free win).
 - Wire **soft fade+slide screen transitions** globally via expo-router `screenOptions` (150–300ms).
-- Reskin the **welcome screen** here too (small, high-visibility): new tagline "Find your Humsafar", glass CTA, and the hidden admin gear (top-left) wired to a placeholder route.
+- Reskin the **welcome screen** here too (small, high-visibility): new tagline "Going your way.", glass CTA, and the hidden admin gear (top-left) wired to a placeholder route.
 - Regenerate icon/splash + adaptive-icon to the pink accent (throwaway sharp script, same as before).
 - Install the 3 new deps; wire `GestureHandlerRootView` + `BottomSheetModalProvider` at the root layout.
 - **Verify:** `tsc` + `expo export`; reskinned welcome + a couple of existing screens look cohesive on device (screenshot).
