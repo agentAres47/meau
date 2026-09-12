@@ -62,6 +62,7 @@ export default function Driver() {
   const [matched, setMatched] = useState<MatchedPassenger[]>([]);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [cancelError, setCancelError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     const p = useSession.getState().profile;
@@ -99,9 +100,17 @@ export default function Driver() {
   async function onCancel() {
     if (!token) return;
     setBusy(true);
+    setCancelError(null);
     try {
       await cancelRideToken(token.id);
       setToken(null);
+    } catch (e) {
+      // A failed cancel used to escape as an unhandled rejection: the spinner
+      // stopped, the live card stayed exactly as it was, and nothing told the
+      // driver their ride is still published. Say so, and re-read from the
+      // server rather than trusting local state after a write we know failed.
+      setCancelError(e instanceof Error ? e.message : 'Could not cancel the ride. Try again.');
+      await refresh();
     } finally {
       setBusy(false);
     }
@@ -376,7 +385,7 @@ export default function Driver() {
               <>
                 <IncomingRequests driverId={profile.id} onMatched={refresh} />
                 <MatchedPassengers passengers={matched} />
-                <ActiveTokenCard token={token} onCancel={onCancel} busy={busy} />
+                <ActiveTokenCard token={token} onCancel={onCancel} busy={busy} error={cancelError} />
               </>
             ) : (
               <View className="gap-4">
@@ -445,10 +454,12 @@ function ActiveTokenCard({
   token,
   onCancel,
   busy,
+  error,
 }: {
   token: RideToken;
   onCancel: () => void;
   busy: boolean;
+  error: string | null;
 }) {
   // No embedded MapPreview here — the background map already shows this exact
   // route, so a second small map would be a redundant "map inside a map."
@@ -473,6 +484,8 @@ function ActiveTokenCard({
         <Info label="Departs" value={formatDepart(token.depart_at)} />
         <Info label="Seats left" value={`${token.seats_left}/${token.seats_total}`} />
       </View>
+
+      {error ? <Text className="text-danger text-sm">{error}</Text> : null}
 
       <Button label="Cancel ride" variant="secondary" loading={busy} onPress={onCancel} />
     </Card>
