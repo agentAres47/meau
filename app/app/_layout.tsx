@@ -1,5 +1,6 @@
 import '../global.css';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { Stack, useRouter, useSegments, useRootNavigationState } from 'expo-router';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -12,6 +13,7 @@ import { motion } from '../theme/tokens';
 import { useSession } from '../store/session';
 import { useDriverLive } from '../store/driverLive';
 import { getMyActiveToken } from '../lib/rides';
+import { getLastHomeTabHref } from '../lib/homeTab';
 import {
   ensureNotificationPermission,
   routeFromData,
@@ -66,6 +68,11 @@ export default function RootLayout() {
   // throws "navigate before mounting the Root Layout" — the cold-start-from-
   // notification crash.
   const navReady = !!useRootNavigationState()?.key;
+  const router = useRouter();
+  const segments = useSegments() as string[];
+  const activeGroup = segments[0];
+  const activeScreen = segments[1];
+  const restoredHomeTab = useRef(false);
   // Payload of a tapped notification awaiting a route. Held until the user is
   // authed ('ready') so a COLD-START tap (status still 'loading' at boot) isn't
   // dropped, and a tap never deep-links past the auth gate.
@@ -84,21 +91,78 @@ export default function RootLayout() {
   // published. driver.tsx still owns it once mounted; this just makes the
   // cold-start state honest.
   const setDriverLive = useDriverLive((s) => s.setLive);
+  const setDriverChecking = useDriverLive((s) => s.setChecking);
+  const driverLive = useDriverLive((s) => s.live);
+  const driverChecking = useDriverLive((s) => s.checking);
   useEffect(() => {
+    if (status === 'loading') {
+      setDriverLive(false);
+      setDriverChecking(true);
+      return;
+    }
     if (status !== 'ready' || !profileId) {
       setDriverLive(false);
+      setDriverChecking(false);
       return;
     }
     let alive = true;
-    getMyActiveToken(profileId)
-      .then((token) => {
-        if (alive) setDriverLive(!!token);
+    let request = 0;
+
+    const syncActiveRide = () => {
+      const thisRequest = ++request;
+      setDriverChecking(true);
+      getMyActiveToken(profileId)
+        .then((token) => {
+          if (!alive || thisRequest !== request) return;
+          setDriverLive(!!token);
+          setDriverChecking(false);
+        })
+        .catch(() => {
+          if (!alive || thisRequest !== request) return;
+          // Fail closed: an uncertain response must not unlock flows that can
+          // conflict with an active driver ride.
+          setDriverLive(true);
+          setDriverChecking(false);
+        });
+    };
+
+    syncActiveRide();
+    const appState = AppState.addEventListener('change', (next) => {
+      if (next === 'active') syncActiveRide();
+    });
+    return () => {
+      alive = false;
+      appState.remove();
+    };
+  }, [status, profileId, setDriverLive, setDriverChecking]);
+
+  // Expo Router can restore its last navigation path directly, bypassing the
+  // index route. Reconcile that restored path after the server-side ride check:
+  // an active/uncertain driver ride always forces Driver; otherwise restore the
+  // last home mode the user explicitly chose once per JS launch.
+  useEffect(() => {
+    if (status !== 'ready' || !profileId || !navReady || driverChecking) return;
+    const inTabs = activeGroup === '(tabs)';
+
+    if (driverLive) {
+      if (inTabs && activeScreen !== 'driver') router.replace('/(tabs)/driver');
+      return;
+    }
+
+    if (restoredHomeTab.current) return;
+    restoredHomeTab.current = true;
+    if (!inTabs) return; // index/deep-link routing owns non-tab launches
+
+    let alive = true;
+    void getLastHomeTabHref(profileId)
+      .then((href) => {
+        if (alive && href !== `/(tabs)/${activeScreen}`) router.replace(href);
       })
-      .catch(() => {}); // leave it unlocked rather than trapping the user on a guess
+      .catch(() => {});
     return () => {
       alive = false;
     };
-  }, [status, profileId, setDriverLive]);
+  }, [status, profileId, navReady, driverChecking, driverLive, activeGroup, activeScreen, router]);
 
   // #4: ask for notification permission as soon as a verified profile exists
   // (i.e. right after first login), not only at a later contextual moment — one
@@ -106,15 +170,25 @@ export default function RootLayout() {
   // ensureNotificationPermission is a no-op once the choice is made, and
   // registers the token when granted.
   useEffect(() => {
-    if (profileId) ensureNotificationPermission(profileId);
+    if (!profileId) return;
+    const register = () => {
+      void ensureNotificationPermission(profileId).catch(() => {});
+    };
+    register();
+    const appState = AppState.addEventListener('change', (next) => {
+      if (next === 'active') register();
+    });
+    return () => appState.remove();
   }, [profileId]);
 
   // F7: capture taps (warm) + the launch notification (cold start). Routing is
   // deferred to the effect below, which waits for auth readiness.
   useEffect(() => {
-    getInitialNotificationData().then((data) => {
-      if (data) setPendingRoute(data);
-    });
+    void getInitialNotificationData()
+      .then((data) => {
+        if (data) setPendingRoute(data);
+      })
+      .catch(() => {});
     return addNotificationTapListener((data) => setPendingRoute(data));
   }, []);
 
@@ -124,10 +198,10 @@ export default function RootLayout() {
   // before the Root Layout mounts (a hard crash).
   useEffect(() => {
     if (!pendingRoute) return;
-    if (status === 'loading' || !navReady) return; // keep it queued
-    if (status === 'ready') routeFromData(pendingRoute);
+    if (status === 'loading' || !navReady || driverChecking) return; // keep it queued
+    if (status === 'ready') routeFromData(pendingRoute, driverLive);
     setPendingRoute(null);
-  }, [status, pendingRoute, navReady]);
+  }, [status, pendingRoute, navReady, driverChecking, driverLive]);
 
   useAuthGuard();
 

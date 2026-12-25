@@ -3,7 +3,7 @@
 Design quality is the #1 thing that separates this from the WhatsApp group. This is a portfolio piece. Aim for a considered, distinctive identity — NOT a templated dark app. Below is a starting direction; refine with taste. Take one justified aesthetic risk in the "signature" element.
 
 ## Direction (pin the vibe)
-Meau is about *shared movement between people who already belong to the same place*. Feel: calm, trustworthy, a little playful, premium. Not corporate ride-hailing, not childish. Think "quiet confidence + a warm human spark."
+MeAau is about *shared movement between people who already belong to the same place*. Feel: calm, trustworthy, a little playful, premium. Not corporate ride-hailing, not childish. Think "quiet confidence + a warm human spark."
 
 Avoid the AI-default looks: (a) cream + serif + terracotta, (b) pure black + single acid accent, (c) newspaper hairline broadsheet. Make deliberate choices instead.
 

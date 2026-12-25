@@ -3,7 +3,7 @@ import type { Place } from '../lib/maps';
 
 // Mirrors store/rideDraft.ts exactly, but separate: Driver and Passenger now
 // both pick origin/dest via the same modal/location-picker, and with tabs
-// staying mounted (freezeOnBlur, not unmount) a shared store would let one
+// staying mounted across tab switches, a shared store would let one
 // role's in-progress pickup/drop silently wipe the other's on first visit to
 // the other tab. Kept as its own store rather than namespacing the existing
 // one to avoid touching passenger's already-working call sites.

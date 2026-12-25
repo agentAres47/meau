@@ -49,7 +49,7 @@ export default function Profile() {
 
       <ScrollView contentContainerClassName="px-6 pt-4 pb-8 gap-5">
         <View className="items-center gap-3">
-          <Avatar name={profile.full_name || 'Meau'} uri={profile.photo_url} size={88} />
+          <Avatar name={profile.full_name || 'MeAau'} uri={profile.photo_url} size={88} />
           <View className="items-center gap-1">
             <Text className="text-text text-xl font-bold">{profile.full_name || 'Amity member'}</Text>
             <Text className="text-muted text-sm">{profile.amizone_id}</Text>

@@ -1,4 +1,4 @@
-# Meau — Spec Pack
+# MeAau — Spec Pack
 
 College carpool app for Amity University Mumbai. This folder is the complete build spec for Claude Code.
 

@@ -24,13 +24,13 @@ create extension if not exists pg_cron;
 -- present (cron.unschedule raises when the job is absent -> swallow that).
 do $$
 begin
-  perform cron.unschedule('meau_expire_stale_rows');
+  perform cron.unschedule('meaau_expire_stale_rows');
 exception when others then null;
 end $$;
 
 do $$
 begin
-  perform cron.unschedule('meau_autopool_safety_net');
+  perform cron.unschedule('meaau_autopool_safety_net');
 exception when others then null;
 end $$;
 
@@ -38,7 +38,7 @@ end $$;
 -- (which are 5-30 min), and matches the old 60s Node cadence closely enough
 -- that no user-visible timing changes.
 select cron.schedule(
-  'meau_expire_stale_rows',
+  'meaau_expire_stale_rows',
   '* * * * *',                 -- every minute (classic cron; no sub-minute dependency)
   $$ select public.expire_stale_rows(); $$
 );
@@ -47,7 +47,7 @@ select cron.schedule(
 -- real work when Node has missed a pairing (Node down, or a SKIP LOCKED
 -- concurrent-join miss). Idempotent, so overlapping with the Node loop is safe.
 select cron.schedule(
-  'meau_autopool_safety_net',
+  'meaau_autopool_safety_net',
   '* * * * *',                 -- every minute
   $$ select public.run_autopool_matching(); $$
 );

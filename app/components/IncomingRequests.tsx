@@ -49,9 +49,15 @@ export function IncomingRequests({ driverId, onMatched }: { driverId: string; on
 
   async function decline(i: Incoming) {
     setBusy(i.target_id);
-    await declineTarget(i.target_id);
-    setBusy(null);
-    load();
+    setNote(null);
+    try {
+      await declineTarget(i.target_id);
+    } catch {
+      setNote("Couldn't decline that request. Try again.");
+    } finally {
+      setBusy(null);
+      load();
+    }
   }
 
   if (incoming.length === 0) return null;

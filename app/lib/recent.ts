@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Place } from './maps';
 
-const KEY = 'meau.recentPlaces';
+const KEY = 'meaau.recentPlaces';
 const MAX = 6;
 
 export async function getRecent(): Promise<Place[]> {

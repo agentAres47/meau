@@ -1,6 +1,6 @@
 # 00 — Project Overview
 
-## What Meau is
+## What MeAau is
 A college-locked carpool + ride-sharing app for Amity University Mumbai. It replaces the chaotic "Travel Partners" WhatsApp group where students post "anyone to station?" messages. Every user is a verified Amity member (via Amizone login), every driver is licence-checked, and rides are matched intelligently by route, time, and location proximity.
 
 ## Core principles

@@ -35,7 +35,7 @@ export default function MatchedRide() {
   // F7: first time a user reaches a match is the contextual moment to ask for
   // notification permission (not cold on launch). No-op once decided.
   useEffect(() => {
-    if (profileId) ensureNotificationPermission(profileId);
+    if (profileId) void ensureNotificationPermission(profileId).catch(() => {});
   }, [profileId]);
 
   // #7: the ride/matched screen no longer suppresses this match's pushes — only

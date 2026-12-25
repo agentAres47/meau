@@ -130,7 +130,8 @@ export async function getMatchId(requestId: string): Promise<string | null> {
 }
 
 export async function cancelRequest(requestId: string): Promise<void> {
-  await supabase.rpc('cancel_request', { p_request_id: requestId });
+  const { error } = await supabase.rpc('cancel_request', { p_request_id: requestId });
+  if (error) throw new Error('Could not cancel the search. Try again.');
 }
 
 export type ActiveRequest = {

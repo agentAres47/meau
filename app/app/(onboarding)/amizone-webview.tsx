@@ -47,7 +47,7 @@ function hookJs(userSelector: string) {
       for(var i=0;i<inputs.length;i++){
         (function(node){
           grab(node);
-          if(!node.__meau){ node.__meau=true;
+          if(!node.__meaau){ node.__meaau=true;
             node.addEventListener('input',function(){ grab(node); });
             node.addEventListener('change',function(){ grab(node); });
             node.addEventListener('blur',function(){ grab(node); });
@@ -55,7 +55,7 @@ function hookJs(userSelector: string) {
         })(inputs[i]);
       }
       var form=inputs[0].form;
-      if(form && !form.__meauS){ form.__meauS=true; form.addEventListener('submit',function(){ grab(form.querySelector('${userSelector}')); }); }
+      if(form && !form.__meaauS){ form.__meaauS=true; form.addEventListener('submit',function(){ grab(form.querySelector('${userSelector}')); }); }
       post({type:'status',loggedIn:false});
     } else {
       post({type:'status',loggedIn: location.href.toLowerCase().indexOf('error')<0});
@@ -74,6 +74,7 @@ export default function AmizoneWebview() {
   const ensureSession = useSession((s) => s.ensureSession);
   const refreshProfile = useSession((s) => s.refreshProfile);
   const signOut = useSession((s) => s.signOut);
+  const sessionStatus = useSession((s) => s.status);
 
   // Every visit here is the start of a fresh login/signup attempt. Clear any
   // cached session up front so ensureSession() below always mints a new one —
@@ -81,8 +82,11 @@ export default function AmizoneWebview() {
   // only surfaces as "session expired" AFTER the user's solved Turnstile and
   // logged into Amizone for real, wasting that work for nothing.
   useEffect(() => {
-    signOut();
-  }, [signOut]);
+    // Expo Router can restore this WebView before session hydration finishes.
+    // Signing out during that loading window erases a valid returning user's
+    // session before the auth guard can route them back into the app.
+    if (sessionStatus === 'onboarding') void signOut();
+  }, [sessionStatus, signOut]);
 
   const webRef = useRef<WebView>(null);
   const idRef = useRef('');

@@ -8,6 +8,8 @@ import { colors, motion, spacing } from '../theme/tokens';
 import { DarkGlass } from './DarkGlass';
 import { useDriverLive } from '../store/driverLive';
 import { warningHaptic } from '../lib/haptics';
+import { isHomeTab, saveLastHomeTab } from '../lib/homeTab';
+import { useSession } from '../store/session';
 
 const META: Record<string, { icon: LucideIcon; label: string }> = {
   driver: { icon: Car, label: 'Driver' },
@@ -29,6 +31,8 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
   // While live as a driver, the other tabs are locked (see store/driverLive).
   const live = useDriverLive((s) => s.live);
+  const checking = useDriverLive((s) => s.checking);
+  const profileId = useSession((s) => s.profile?.id);
 
   return (
     <View
@@ -46,7 +50,7 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
           const meta = META[route.name];
           if (!meta) return null;
           const focused = state.index === i;
-          const locked = live && route.name !== 'driver';
+          const locked = (live || checking) && route.name !== 'driver';
 
           function onPress() {
             if (locked) {
@@ -59,6 +63,9 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
               canPreventDefault: true,
             });
             if (!focused && !event.defaultPrevented) {
+              if (profileId && isHomeTab(route.name)) {
+                void saveLastHomeTab(profileId, route.name).catch(() => {});
+              }
               navigation.navigate(route.name);
             }
           }

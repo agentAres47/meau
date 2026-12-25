@@ -1,4 +1,4 @@
--- Meau — initial schema (see specs/02-DATABASE-SCHEMA.md, specs/08-MATCHING-SERVER.md)
+-- MeAau — initial schema (see specs/02-DATABASE-SCHEMA.md, specs/08-MATCHING-SERVER.md)
 
 create extension if not exists postgis;
 create extension if not exists "uuid-ossp";

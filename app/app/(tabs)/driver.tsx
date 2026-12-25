@@ -4,7 +4,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import BottomSheet, { BottomSheetScrollView, BottomSheetModal } from '@gorhom/bottom-sheet';
 import type MapView from 'react-native-maps';
-import { Car, Clock, CalendarClock } from 'lucide-react-native';
+import { Car, Clock, CalendarClock, WifiOff } from 'lucide-react-native';
 import { colors, radius, spacing } from '../../theme/tokens';
 import { DarkGlass } from '../../components/DarkGlass';
 import { HomeMap } from '../../components/HomeMap';
@@ -62,27 +62,36 @@ export default function Driver() {
   const [matched, setMatched] = useState<MatchedPassenger[]>([]);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [cancelError, setCancelError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     const p = useSession.getState().profile;
     if (!p) return;
-    const [d, t] = await Promise.all([
-      getDriverStatus(p.id),
-      p.is_driver_verified ? getMyActiveToken(p.id) : Promise.resolve(null),
-    ]);
-    setStatus(d.status);
-    setToken(t);
-    setMatched(t ? await getMatchedPassengers(t.id) : []);
-    setLoading(false);
+    setLoadError(null);
+    try {
+      const [d, t] = await Promise.all([
+        getDriverStatus(p.id),
+        p.is_driver_verified ? getMyActiveToken(p.id) : Promise.resolve(null),
+      ]);
+      setStatus(d.status);
+      setToken(t);
+      setMatched(t ? await getMatchedPassengers(t.id) : []);
+    } catch {
+      setLoadError("We couldn't verify your active ride. Check your connection and try again.");
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
   useFocusEffect(
     useCallback(() => {
       let alive = true;
-      refreshProfile().then(() => {
-        if (alive) refresh();
-      });
+      void refreshProfile()
+        .catch(() => {})
+        .then(() => {
+          if (alive) return refresh();
+        });
       return () => {
         alive = false;
       };
@@ -120,8 +129,9 @@ export default function Driver() {
   // can't switch to Passenger and request their own ride.
   const setLive = useDriverLive((s) => s.setLive);
   useEffect(() => {
+    if (loading || loadError) return;
     setLive(!!token);
-  }, [token, setLive]);
+  }, [token, loading, loadError, setLive]);
 
   // Live ride -> open the sheet expanded so the whole live card (incoming
   // requests, matched passengers, and the Cancel ride button) is reachable; at
@@ -187,14 +197,23 @@ export default function Driver() {
   }, [token, origin, currentLocation]);
 
   useEffect(() => {
+    let current = true;
+    // Never allow the previous endpoints' route to be submitted while the new
+    // route is still resolving.
+    setRoute(null);
     if (!origin || !dest) {
-      setRoute(null);
-      return;
+      return () => {
+        current = false;
+      };
     }
     getRoute(origin, dest).then((r) => {
+      if (!current) return;
       setRoute(r);
       setPrice(suggestedPrice(r.distanceKm));
     });
+    return () => {
+      current = false;
+    };
   }, [origin, dest]);
 
   const path = useMemo(() => (token ? decodeRoute(token.route_polyline) : undefined), [token?.route_polyline]);
@@ -280,7 +299,7 @@ export default function Driver() {
     [topOffset, headerHeight, dockFootprint]
   );
 
-  const posting = !!profile?.is_driver_verified && !loading && !token;
+  const posting = !!profile?.is_driver_verified && !loading && !loadError && !token;
   // Memoized on route.encoded (not on every render) — same reason as `path`
   // above: decodeRoute allocates a new array each call.
   const draftPath = useMemo(() => (route ? decodeRoute(route.encoded) : undefined), [route?.encoded]);
@@ -340,7 +359,7 @@ export default function Driver() {
               accessibilityLabel="Open profile"
               className="active:opacity-70"
             >
-              <Avatar name={profile?.full_name ?? 'Meau'} uri={profile?.photo_url} size={40} />
+              <Avatar name={profile?.full_name ?? 'MeAau'} uri={profile?.photo_url} size={40} />
             </Pressable>
           </DarkGlass>
         )}
@@ -381,6 +400,14 @@ export default function Driver() {
               )
             ) : loading ? (
               <TokenCardSkeleton />
+            ) : loadError ? (
+              <EmptyState
+                icon={WifiOff}
+                title="Couldn't check your ride"
+                description={loadError}
+                actionLabel="Try again"
+                onAction={refresh}
+              />
             ) : token ? (
               <>
                 <IncomingRequests driverId={profile.id} onMatched={refresh} />

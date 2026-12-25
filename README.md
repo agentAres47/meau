@@ -1,4 +1,4 @@
-# Meau 🚗
+# MeAau 🚗
 
 A college-locked carpool + ride-sharing app for **Amity University Mumbai**. It
 replaces the chaotic "Travel Partners" WhatsApp group — every user is a verified
@@ -44,7 +44,7 @@ Design decisions that fell out of it:
 - **Incognito WebView** so every login is fresh and the password is always really
   checked (no stale session silently "passing").
 - **No stored password.** Session persistence handles returning users; there's no
-  Meau password to remember and nothing sensitive in the database.
+  MeAau password to remember and nothing sensitive in the database.
 
 ## 🛠 Tech stack
 

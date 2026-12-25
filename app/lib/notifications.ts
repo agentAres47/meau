@@ -124,9 +124,15 @@ export async function ensureNotificationPermission(profileId: string): Promise<v
 
 // Map a notification's data payload to a route. Unknown types are ignored, so an
 // older client tolerates a newer payload (forward-compatible).
-export function routeFromData(data: unknown): void {
+export function routeFromData(data: unknown, activeDriver = false): void {
   if (!data || typeof data !== 'object') return;
   const d = data as { type?: string; matchId?: string; request_id?: string; role?: string };
+  // Pushes are navigation hints, never the source of truth. A stale passenger
+  // notification must not bypass the active-driver tab lock after relaunch.
+  if (activeDriver && (d.type === 'request_declined' || (d.type === 'ride_cancelled' && d.role !== 'driver'))) {
+    router.push('/(tabs)/driver');
+    return;
+  }
   if (d.type === 'chat' && d.matchId) router.push(`/match/${d.matchId}`);
   else if (d.type === 'match' && d.matchId) router.push(`/ride/matched/${d.matchId}`);
   else if (d.type === 'autopool' && d.matchId) router.push(`/match/${d.matchId}`);

@@ -51,7 +51,7 @@ Build in this exact order. After each phase, output a **device test checklist** 
 
 ## Phase 8 — Polish pass (spend real time here)
 - Match moment animation + haptic (signature). Skeletons, empty/error states with real copy. Dark map style. Tab bar animation. Press states. Reduced-motion. Icon consistency.
-- App icon + splash (use "Meau" wordmark for now).
+- App icon + splash (use "MeAau" wordmark for now).
 - **Test**: full happy path on device feels smooth and premium; no dead-end screens.
 
 ## Phase 9 — Ship prep (if time)

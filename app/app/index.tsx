@@ -5,6 +5,7 @@ import { colors } from '../theme/tokens';
 import { Screen } from '../components/Screen';
 import { useSession } from '../store/session';
 import { resolveResumeHref } from '../lib/resume';
+import { getLastHomeTabHref } from '../lib/homeTab';
 
 // Session gate (04-APP-STRUCTURE.md). Reads auth/profile status and redirects.
 export default function Index() {
@@ -25,13 +26,18 @@ export default function Index() {
     }
     let alive = true;
     resolveResumeHref(profileId)
-      .then((href) => {
-        if (alive) setRestore(href);
+      .then(async (href) => {
+        // An active ride/pool always wins. Otherwise return to the last home
+        // mode the user explicitly selected instead of resetting to Passenger.
+        const target = href ?? (await getLastHomeTabHref(profileId));
+        if (alive) setRestore(target);
       })
       // Never strand the user on the loader because a restore lookup failed —
       // fall through to the default home.
       .catch(() => {
-        if (alive) setRestore(null);
+        // The active-ride lookup is a safety boundary. If it is uncertain,
+        // land on Driver rather than exposing Passenger / Auto Pool on a guess.
+        if (alive) setRestore('/(tabs)/driver');
       });
     return () => {
       alive = false;

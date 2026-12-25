@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, FlatList, Pressable, TextInput, ScrollView, Alert } from 'react-native';
+import { View, Text, FlatList, Pressable, TextInput, ScrollView, Alert, Platform } from 'react-native';
 import { KeyboardAvoidingView, useKeyboardState } from 'react-native-keyboard-controller';
 import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -72,7 +72,7 @@ export default function MatchChat() {
   // H1: autopool users reach a match here (not the directed-ride matched
   // screen), so this is also a contextual moment to ask for push permission.
   useEffect(() => {
-    if (me?.id) ensureNotificationPermission(me.id);
+    if (me?.id) void ensureNotificationPermission(me.id).catch(() => {});
   }, [me?.id]);
 
   // Load meta + history, seed the system summary, THEN subscribe — subscribing
@@ -260,15 +260,20 @@ export default function MatchChat() {
         )}
       </View>
 
-      {/* react-native-keyboard-controller's KeyboardAvoidingView — reliable on
-          Android edge-to-edge (RN's core one is not).
+      {/* Shrink the chat on Android instead of adding keyboard-sized padding.
+          This is reliable on edge-to-edge devices where adjustResize still
+          leaves the IME over the React surface, and avoids the oversized gap
+          that padding can produce there. iOS keeps the native padding motion.
           NO keyboardVerticalOffset on purpose. Unlike RN's version, this one
           measures the view's absolute frame itself:
             padding = frame.bottom - (screenHeight - keyboardHeight - offset)
           so any offset is added straight on top of the correct value. Passing
           insets.top + headerH here (~250px) pushed the composer that far ABOVE
           the keyboard — the visible gap. It belongs at 0. */}
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'android' ? 'height' : 'padding'}
+      >
         <FlatList
           ref={listRef}
           data={messages}

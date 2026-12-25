@@ -376,7 +376,14 @@ function SearchForm() {
     // in 'searching' forever — that row would outlive the screen and drag the
     // user to the waiting screen on their next visit.
     const stale = requestId;
-    if (stale) cancelRequest(stale).catch(() => {});
+    if (stale) {
+      try {
+        await cancelRequest(stale);
+      } catch {
+        setSearchError("Couldn't reset the previous search. Check your connection and try again.");
+        return;
+      }
+    }
     setRequestId(null);
 
     userPanned.current = false;

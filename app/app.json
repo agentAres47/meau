@@ -1,8 +1,8 @@
 {
   "expo": {
-    "name": "Meau",
-    "slug": "meau",
-    "scheme": "meau",
+    "name": "MeAau",
+    "slug": "meaau",
+    "scheme": "meaau",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -12,7 +12,7 @@
       "supportsTablet": true
     },
     "android": {
-      "package": "com.meau.app",
+      "package": "com.meaau.app",
 	 "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "backgroundColor": "#0D0D0D",

@@ -16,7 +16,7 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
 
 // Unique Realtime channel topic. A stable name (e.g. `request-<id>`) collides
 // when the same entity is subscribed twice — two screens at once, or a
-// freezeOnBlur tab un-freezing and re-running its subscribe effect. Supabase
+// a screen re-running its subscribe effect during a navigation race. Supabase
 // then throws "cannot add postgres_changes callbacks ... after subscribe()", an
 // UNHANDLED error that crashes the app (Android relaunches it to home). A
 // per-subscription suffix keeps every channel object distinct; the topic name

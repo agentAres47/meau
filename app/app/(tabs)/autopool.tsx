@@ -110,9 +110,15 @@ export default function AutoPool() {
     return (
       <Waiting
         session={session}
+        notice={notice}
         onCancel={async () => {
-          await cancelPoolSession(session.id);
-          setSession(null);
+          setNotice(null);
+          try {
+            await cancelPoolSession(session.id);
+            setSession(null);
+          } catch {
+            setNotice("Couldn't cancel this pool. Check your connection and try again.");
+          }
         }}
       />
     );
@@ -129,7 +135,7 @@ export default function AutoPool() {
   );
 }
 
-function Waiting({ session, onCancel }: { session: PoolSession; onCancel: () => void }) {
+function Waiting({ session, notice, onCancel }: { session: PoolSession; notice: string | null; onCancel: () => void }) {
   const route = PRESET_ROUTES.find((r) => r.code === session.route_code);
   return (
     <Screen className="items-center justify-center px-6" edges={['top', 'bottom']}>
@@ -143,6 +149,7 @@ function Waiting({ session, onCancel }: { session: PoolSession; onCancel: () => 
             {route?.label} · we'll pool you with others on this route.
           </Text>
         </View>
+        {notice ? <Text className="text-danger text-sm text-center">{notice}</Text> : null}
         <Button label="Cancel" variant="ghost" onPress={onCancel} />
       </View>
     </Screen>

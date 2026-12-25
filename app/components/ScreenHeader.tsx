@@ -26,7 +26,7 @@ export function ScreenHeader({ title, subtitle }: Props) {
         accessibilityLabel="Open profile"
         className="active:opacity-70"
       >
-        <Avatar name={profile?.full_name ?? 'Meau'} uri={profile?.photo_url} size={40} />
+        <Avatar name={profile?.full_name ?? 'MeAau'} uri={profile?.photo_url} size={40} />
       </Pressable>
     </View>
   );

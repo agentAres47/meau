@@ -1,6 +1,6 @@
-# MEAU — Claude Code Instructions
+# MeAau — Claude Code Instructions
 
-Meau is a college-locked carpool/ride-sharing app for Amity University Mumbai. Only verified Amity students/faculty can use it (verified via Amizone login). This file is your entry point — read all spec files in order before writing any code.
+MeAau is a college-locked carpool/ride-sharing app for Amity University Mumbai. Only verified Amity students/faculty can use it (verified via Amizone login). This file is your entry point — read all spec files in order before writing any code.
 
 ## Spec files (read in this order)
 1. `00-PROJECT-OVERVIEW.md` — what the app is, core principles

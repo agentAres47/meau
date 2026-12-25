@@ -129,12 +129,12 @@ end $$;
 -- the pattern established in 0016.
 do $$
 begin
-  perform cron.unschedule('meau_publish_due_commutes');
+  perform cron.unschedule('meaau_publish_due_commutes');
 exception when others then null;
 end $$;
 
 select cron.schedule(
-  'meau_publish_due_commutes',
+  'meaau_publish_due_commutes',
   '* * * * *',
   $$ select public.publish_due_commutes(); $$
 );

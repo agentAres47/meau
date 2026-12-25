@@ -129,7 +129,7 @@ export default function Routines() {
             <EmptyState
               icon={CalendarClock}
               title="No routines yet"
-              description="Describe a trip you make regularly and Meau will publish it for you, on time, every time — without you opening the app."
+              description="Describe a trip you make regularly and MeAau will publish it for you, on time, every time — without you opening the app."
             />
           ) : (
             items.map((r) => (
@@ -278,7 +278,7 @@ function RoutineComposer({ onCancel, onSaved }: { onCancel: () => void; onSaved:
 
       <ScrollView contentContainerClassName="px-6 pt-2 pb-8 gap-5" keyboardShouldPersistTaps="handled">
         <Text className="text-muted text-sm">
-          Meau publishes this ride for you shortly before each departure, so passengers can find it
+          MeAau publishes this ride for you shortly before each departure, so passengers can find it
           without you posting anything.
         </Text>
 

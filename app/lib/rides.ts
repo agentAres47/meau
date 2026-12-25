@@ -37,11 +37,16 @@ export async function getMyActiveToken(profileId: string): Promise<RideToken | n
     .from('ride_tokens')
     .select('id, origin_label, dest_label, route_polyline, depart_at, seats_total, seats_left, price_per_seat, status')
     .eq('driver_id', profileId)
-    .eq('status', 'live')
+    // A full ride changes to `matched` when its last seat is accepted, but it
+    // is still the driver's active ride until every match is completed or the
+    // driver cancels it. Cold-start restoration and the tab lock must include
+    // both states.
+    .in('status', ['live', 'matched'])
     .order('created_at', { ascending: false })
     .limit(1)
     .maybeSingle();
   logDbError('getMyActiveToken', error);
+  if (error) throw new Error('Could not check your active ride.');
   return (data as RideToken) ?? null;
 }
 

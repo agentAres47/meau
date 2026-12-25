@@ -1,4 +1,4 @@
-# Meau — Redesign & Feature Plan (v2)
+# MeAau — Redesign & Feature Plan (v2)
 
 Consolidates `UI_REDESIGN_PROMPT.md` + `HOME_SCREEN_REDESIGN_PROMPT.md` + `SIGNUP_LOGIN_ADMIN_PROMPT.md` into one buildable plan, with the decisions made in planning locked in. Build order is dependency-correct; cheap wins interleave where safe.
 

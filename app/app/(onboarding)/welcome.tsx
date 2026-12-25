@@ -30,7 +30,7 @@ export default function Welcome() {
       </Pressable>
 
       <View className="flex-1 justify-end pb-8">
-        <Text className="text-text text-xxl font-bold">Meau</Text>
+        <Text className="text-text text-xxl font-bold">MeAau</Text>
         <Text className="text-accent text-lg font-semibold mt-1">Going your way.</Text>
         <Text className="text-muted text-sm mt-3 mb-6">
           Verified rides with people who already belong at Amity Mumbai.

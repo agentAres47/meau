@@ -7,18 +7,13 @@ export default function TabsLayout() {
   return (
     <Tabs
       tabBar={(props) => <TabBar {...props} />}
+      // Keep React Navigation's native detaching enabled so an off-screen map
+      // is removed from the native view hierarchy without unmounting its React
+      // state. This is the stable Android path for heavyweight tab screens.
+      detachInactiveScreens
       screenOptions={{
         headerShown: false,
         sceneStyle: { backgroundColor: colors.bg },
-        // Driver + Passenger each run a full-screen native react-native-maps
-        // MapView. React Navigation tabs keep inactive screens mounted AND
-        // actively rendering by default -- so without this, switching tabs left
-        // TWO live native maps rendering simultaneously (a serious, well-known
-        // RN perf hit: GPU/memory pressure even off-screen). freezeOnBlur (via
-        // react-native-screens) stops the inactive screen from rendering/
-        // updating without unmounting it, so local state (sheet position, etc.)
-        // survives a tab switch too.
-        freezeOnBlur: true,
       }}
     >
       <Tabs.Screen name="driver" />

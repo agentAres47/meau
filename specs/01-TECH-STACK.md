@@ -20,7 +20,7 @@
 
 ## Repos / folder layout (monorepo-lite)
 ```
-meau/
+meaau/
   app/                 # Expo React Native app
   services/
     amizone-auth/      # go-amizone wrapper (or self-hosted go-amizone)
@@ -31,7 +31,7 @@ meau/
 
 ## App setup commands
 ```bash
-# from meau/
+# from meaau/
 npx create-expo-app@latest app --template
 cd app
 npx expo install expo-router react-native-safe-area-context react-native-screens expo-linking expo-constants expo-status-bar
@@ -46,7 +46,7 @@ npx expo install expo-image-picker   # licence upload
 
 ## Matching service setup
 ```bash
-# from meau/services/matching
+# from meaau/services/matching
 npm init -y
 npm install express cors dotenv @supabase/supabase-js
 npm install -D typescript @types/express @types/node @types/cors tsx

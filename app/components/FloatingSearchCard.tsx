@@ -53,7 +53,7 @@ export function FloatingSearchCard({
           accessibilityLabel="Open profile"
           className="active:opacity-70"
         >
-          <Avatar name={profile?.full_name ?? 'Meau'} uri={profile?.photo_url} size={32} />
+          <Avatar name={profile?.full_name ?? 'MeAau'} uri={profile?.photo_url} size={32} />
         </Pressable>
       </View>
       <View pointerEvents={scanning ? 'none' : 'auto'} style={{ opacity: scanning ? 0.72 : 1 }}>

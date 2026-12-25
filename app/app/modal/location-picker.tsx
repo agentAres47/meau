@@ -43,10 +43,16 @@ export default function LocationPicker() {
       setSuggestions([]);
       return;
     }
+    let current = true;
     const t = setTimeout(() => {
-      placesAutocomplete(query, bias).then(setSuggestions);
+      void placesAutocomplete(query, bias).then((items) => {
+        if (current) setSuggestions(items);
+      });
     }, 300);
-    return () => clearTimeout(t);
+    return () => {
+      current = false;
+      clearTimeout(t);
+    };
   }, [query, bias]);
 
   async function pick(place: Place | null) {

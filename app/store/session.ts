@@ -85,16 +85,33 @@ export const useSession = create<SessionState>((set, get) => ({
 
   // Keep the store in sync with Supabase auth changes (token refresh, sign-out).
   subscribe: () => {
-    const { data } = supabase.auth.onAuthStateChange(async (_event, session) => {
+    let request = 0;
+    let disposed = false;
+    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+      const currentRequest = ++request;
       if (!session) {
         set({ session: null, profile: null, status: deriveStatus(null, null) });
         return;
       }
-      const res = await fetchProfile(session.user.id);
-      const profile = res.ok ? res.profile : get().profile;
-      set({ session, profile, status: deriveStatus(session, profile) });
+
+      // Supabase auth callbacks must return synchronously. Awaiting another
+      // Supabase request here can hold the auth lock and deadlock getSession()
+      // during startup on Android. Defer the profile lookup until the callback
+      // has returned, and discard it if a newer auth event wins the race.
+      setTimeout(() => {
+        if (disposed || currentRequest !== request) return;
+        void fetchProfile(session.user.id).then((res) => {
+          if (disposed || currentRequest !== request) return;
+          const profile = res.ok ? res.profile : get().profile;
+          set({ session, profile, status: deriveStatus(session, profile) });
+        });
+      }, 0);
     });
-    return () => data.subscription.unsubscribe();
+    return () => {
+      disposed = true;
+      request++;
+      data.subscription.unsubscribe();
+    };
   },
 
   refreshProfile: async () => {
