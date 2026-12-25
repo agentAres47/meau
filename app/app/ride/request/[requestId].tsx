@@ -21,12 +21,19 @@ export default function RideRequest() {
   const { requestId } = useLocalSearchParams<{ requestId: string }>();
   const profile = useSession((s) => s.profile);
   const [detail, setDetail] = useState<IncomingDetail | null | undefined>(undefined);
+  // Separate from `detail === null`: a network blip is not "no longer available".
+  const [loadFailed, setLoadFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     if (!requestId) return;
-    setDetail(await getIncomingDetail(requestId));
+    setLoadFailed(false);
+    try {
+      setDetail(await getIncomingDetail(requestId));
+    } catch {
+      setLoadFailed(true);
+    }
   }, [requestId]);
 
   useEffect(() => {
@@ -60,8 +67,8 @@ export default function RideRequest() {
       });
       matchHaptic();
       router.replace(`/ride/matched/${matchId}`);
-    } catch {
-      setError('That request was already taken.');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not accept. Try again.');
       setBusy(false);
     }
   }
@@ -77,6 +84,21 @@ export default function RideRequest() {
       setError('Could not decline. Try again.');
       setBusy(false);
     }
+  }
+
+  if (loadFailed) {
+    return (
+      <Screen edges={['top']}>
+        <ScreenHeader title="Ride request" />
+        <View className="flex-1 items-center justify-center px-6 gap-4">
+          <Text className="text-muted text-sm text-center">
+            Couldn't load this request. Check your connection.
+          </Text>
+          <Button label="Try again" onPress={load} />
+          <Button label="Back" variant="secondary" onPress={() => router.dismissTo('/(tabs)/driver')} />
+        </View>
+      </Screen>
+    );
   }
 
   if (detail === undefined) {

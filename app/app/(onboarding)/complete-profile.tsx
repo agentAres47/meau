@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { View, Text, ScrollView, Pressable, Keyboard } from 'react-native';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { Redirect, router } from 'expo-router';
@@ -70,7 +70,7 @@ export default function CompleteProfile() {
   const signOut = useSession((s) => s.signOut);
 
   const [step, setStep] = useState<1 | 2>(1);
-  const step2ScrollRef = useRef<ScrollView>(null);
+  const step2ScrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
 
   // Defensive: something (keyboard-controller's residual focus/keyboard
   // metrics from the step-1 phone input, confirmed independent of whether the

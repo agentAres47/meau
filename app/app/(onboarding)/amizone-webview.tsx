@@ -31,6 +31,10 @@ const PORTALS = {
 
 type PortalKey = keyof typeof PORTALS;
 
+// iOS applies this list to iframes too, and Turnstile renders in an about:srcdoc
+// frame. The default (http/https/about:blank) blocks it, so the check never ends.
+const ORIGIN_WHITELIST = ['http://*', 'https://*', 'about:srcdoc'];
+
 // Runs after every page load. On the login page it captures the Amizone ID from
 // the username field (that's our account key; login itself is the proof of
 // membership) — reading as the user types and again at submit. When the login
@@ -88,7 +92,8 @@ export default function AmizoneWebview() {
     if (sessionStatus === 'onboarding') void signOut();
   }, [sessionStatus, signOut]);
 
-  const webRef = useRef<WebView>(null);
+  // <object>: the library's default type parameter resolves props to `never`.
+  const webRef = useRef<WebView<object>>(null);
   const idRef = useRef('');
   const loginPageSeen = useRef(false);
   const submitted = useRef(false);
@@ -202,9 +207,10 @@ export default function AmizoneWebview() {
         </View>
       ) : null}
 
-      <WebView
+      <WebView<object>
         ref={webRef}
         source={{ uri: amizoneUrl }}
+        originWhitelist={ORIGIN_WHITELIST}
         onMessage={onMessage}
         onLoadStart={(e) => {
           const url = e.nativeEvent.url ?? '';
@@ -221,7 +227,6 @@ export default function AmizoneWebview() {
         javaScriptEnabled
         domStorageEnabled
         thirdPartyCookiesEnabled
-        userAgent="Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
         style={{ flex: 1, backgroundColor: colors.bg }}
       />
 

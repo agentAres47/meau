@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { View, Text } from 'react-native';
+import { View, Text, Pressable } from 'react-native';
 import { router } from 'expo-router';
 import { colors } from '../theme/tokens';
 import { ArrowRight } from 'lucide-react-native';
@@ -22,8 +22,17 @@ export function IncomingRequests({ driverId, onMatched }: { driverId: string; on
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
 
-  const load = useCallback(() => {
-    getIncoming(driverId).then(setIncoming);
+  const [loadFailed, setLoadFailed] = useState(false);
+
+  // On failure keep whatever is already listed: a dropped connection must not
+  // make a waiting passenger silently vanish from the driver's screen.
+  const load = useCallback(async () => {
+    try {
+      setIncoming(await getIncoming(driverId));
+      setLoadFailed(false);
+    } catch {
+      setLoadFailed(true);
+    }
   }, [driverId]);
 
   useEffect(() => {
@@ -39,8 +48,8 @@ export function IncomingRequests({ driverId, onMatched }: { driverId: string; on
       matchHaptic();
       onMatched();
       router.push(`/ride/matched/${matchId}`);
-    } catch {
-      setNote('That request was already taken.');
+    } catch (e) {
+      setNote(e instanceof Error ? e.message : 'Could not accept. Try again.');
     } finally {
       setBusy(null);
       load();
@@ -60,12 +69,17 @@ export function IncomingRequests({ driverId, onMatched }: { driverId: string; on
     }
   }
 
-  if (incoming.length === 0) return null;
+  if (incoming.length === 0 && !note && !loadFailed) return null;
 
   return (
     <View className="gap-3">
       <Text className="text-text text-base font-semibold">Incoming requests</Text>
       {note ? <Text className="text-danger text-sm">{note}</Text> : null}
+      {loadFailed ? (
+        <Pressable onPress={load} accessibilityRole="button" className="py-2 active:opacity-60">
+          <Text className="text-danger text-sm">Couldn't refresh requests. Tap to try again.</Text>
+        </Pressable>
+      ) : null}
       {incoming.map((i) => (
         <Card key={i.target_id} className="gap-3">
           <View className="flex-row items-center gap-3">

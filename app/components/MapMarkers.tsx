@@ -93,7 +93,13 @@ export function PickupMarker({ coordinate }: { coordinate: LatLng }) {
 export function DestinationMarker({ coordinate }: { coordinate: LatLng }) {
   const tracksViewChanges = useTracksViewChangesBriefly(`${coordinate.latitude},${coordinate.longitude}`);
   return (
-    <Marker coordinate={coordinate} anchor={{ x: 0.5, y: 1 }} tracksViewChanges={tracksViewChanges}>
+    <Marker
+      coordinate={coordinate}
+      anchor={{ x: 0.5, y: 1 }}
+      // Apple Maps ignores anchor: shift up half the 36px pin so its tip is the point.
+      centerOffset={{ x: 0, y: -18 }}
+      tracksViewChanges={tracksViewChanges}
+    >
       <Animated.View entering={FadeIn.duration(motion.base)}>
         <Svg width={28} height={36} viewBox="0 0 28 36">
           <Polygon points="14,36 6,20 22,20" fill={colors.success} />

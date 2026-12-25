@@ -1,9 +1,9 @@
 import { forwardRef, useRef, useState } from 'react';
 import { StyleSheet, Pressable, ActivityIndicator } from 'react-native';
-import MapView, { PROVIDER_GOOGLE, Polyline, type LatLng, type Region } from 'react-native-maps';
+import MapView, { Polyline, type LatLng, type Region } from 'react-native-maps';
 import { LocateFixed } from 'lucide-react-native';
 import { colors } from '../theme/tokens';
-import { DARK_MAP_STYLE } from '../lib/mapStyle';
+import { APPLE_MAP_PROPS, DARK_MAP_STYLE } from '../lib/mapStyle';
 import { CurrentLocationMarker, PickupMarker, DestinationMarker } from './MapMarkers';
 import { DarkGlass } from './DarkGlass';
 import { currentCoords } from '../lib/maps';
@@ -96,7 +96,7 @@ export const HomeMap = forwardRef<MapView, Props>(function HomeMap(
     <>
       <MapView
         ref={setRefs}
-        provider={PROVIDER_GOOGLE}
+        {...APPLE_MAP_PROPS}
         customMapStyle={DARK_MAP_STYLE}
         style={StyleSheet.absoluteFill}
         initialRegion={initialRegion}

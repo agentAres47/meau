@@ -1,6 +1,8 @@
 import { supabase } from './supabase';
 import { logDbError } from './dbError';
 import type { Place } from './maps';
+import { cancelMatch } from './match';
+import { declineTarget, getIncoming, getMatchedPassengers } from './requests';
 
 export type RideToken = {
   id: string;
@@ -19,13 +21,15 @@ export type Vehicle = { id: string; type: 'car' | 'bike'; seats: number; make_mo
 const ewkt = (p: Place) => `SRID=4326;POINT(${p.longitude} ${p.latitude})`;
 
 export async function getMyVehicle(profileId: string): Promise<Vehicle | null> {
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from('vehicles')
     .select('id, type, seats, make_model')
     .eq('owner_id', profileId)
     .order('created_at', { ascending: false })
     .limit(1)
     .maybeSingle();
+  logDbError('getMyVehicle', error);
+  if (error) throw new Error('Could not load your vehicle. Try again.');
   return (data as Vehicle) ?? null;
 }
 
@@ -77,7 +81,19 @@ export async function createRideToken(params: {
   if (error) throw new Error('Could not post your ride. Try again.');
 }
 
-export async function cancelRideToken(tokenId: string): Promise<void> {
+// Cancelling the token alone stranded everyone attached to it: matched
+// passengers stayed matched to a dead ride and pending ones kept waiting, with
+// no notice. Release them first through the RPCs that already notify them, then
+// the token — if any step fails the ride is still active and Cancel can be
+// tapped again.
+// ponytail: several round trips, not one transaction. Move into a single
+// cancel_ride_token RPC if partial cancels ever show up.
+export async function cancelRideToken(tokenId: string, driverId: string): Promise<void> {
+  const [passengers, incoming] = await Promise.all([getMatchedPassengers(tokenId), getIncoming(driverId)]);
+  await Promise.all([
+    ...passengers.map((p) => cancelMatch(p.match_id)),
+    ...incoming.filter((i) => i.token_id === tokenId).map((i) => declineTarget(i.target_id)),
+  ]);
   const { error } = await supabase
     .from('ride_tokens')
     .update({ status: 'cancelled' })

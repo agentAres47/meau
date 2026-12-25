@@ -40,18 +40,21 @@ function DriverApplicationCard({
   onDecide: (amizoneId: string, approve: boolean) => Promise<void>;
 }) {
   const [licenceUrl, setLicenceUrl] = useState<string | null>(null);
+  const [licenceFailed, setLicenceFailed] = useState(false);
   const [busy, setBusy] = useState<'approve' | 'reject' | null>(null);
 
   useEffect(() => {
     getLicenceSignedUrl(app.licence_path)
       .then(setLicenceUrl)
-      .catch(() => setLicenceUrl(null));
+      .catch(() => setLicenceFailed(true));
   }, [app.licence_path]);
 
   async function decide(approve: boolean) {
     setBusy(approve ? 'approve' : 'reject');
     try {
       await onDecide(app.amizone_id, approve);
+    } catch {
+      Alert.alert('Could not save that decision', 'Nothing was changed. Try again.');
     } finally {
       setBusy(null);
     }
@@ -70,7 +73,11 @@ function DriverApplicationCard({
         <Image source={{ uri: licenceUrl }} style={{ width: '100%', height: 160, borderRadius: 16 }} />
       ) : (
         <View className="h-16 items-center justify-center">
-          <ActivityIndicator color="#9A9298" />
+          {licenceFailed ? (
+            <Text className="text-danger text-sm">Licence photo didn't load. Pull down to refresh.</Text>
+          ) : (
+            <ActivityIndicator color="#9A9298" />
+          )}
         </View>
       )}
 

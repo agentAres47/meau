@@ -1,4 +1,4 @@
-import { supabase, channelTopic } from './supabase';
+import { supabase, subscribeRows } from './supabase';
 import { logDbError } from './dbError';
 
 export type MatchStatus = {
@@ -31,6 +31,7 @@ export type MatchStatus = {
 export async function getMatchStatus(matchId: string): Promise<MatchStatus | null> {
   const { data, error } = await supabase.rpc('match_status', { p_match_id: matchId });
   logDbError('match_status', error);
+  if (error) throw new Error('Could not load this ride.');
   return (data?.[0] as MatchStatus) ?? null;
 }
 
@@ -77,26 +78,20 @@ export async function getMatchOfferedPrice(matchId: string): Promise<number | nu
   return (data as number | null) ?? null;
 }
 
-// Plain select (RLS: matches_participant_select already permits this) — used by
-// the autopool chat screen after a subscribeMatch tick to check for completion,
-// without needing a new RPC.
-export async function getMatchCompletedAt(matchId: string): Promise<string | null> {
-  const { data } = await supabase.from('matches').select('completed_at').eq('id', matchId).maybeSingle();
-  return (data as { completed_at: string | null } | null)?.completed_at ?? null;
+// Finished (someone tapped End ride) or disbanded (someone left the pool).
+// Plain select — RLS matches_participant_select already permits this.
+export async function isMatchOver(matchId: string): Promise<boolean> {
+  const { data, error } = await supabase
+    .from('matches')
+    .select('status, completed_at')
+    .eq('id', matchId)
+    .maybeSingle();
+  if (error) throw new Error('Could not check this ride.');
+  return !!data?.completed_at || data?.status === 'disbanded';
 }
 
 // Realtime on a match row (fires on completed_at set) — used so the party who
 // didn't tap "End ride" leaves the ride view live, no refresh needed.
 export function subscribeMatch(matchId: string, onChange: () => void): () => void {
-  const channel = supabase
-    .channel(channelTopic(`match-${matchId}`))
-    .on(
-      'postgres_changes',
-      { event: 'UPDATE', schema: 'public', table: 'matches', filter: `id=eq.${matchId}` },
-      onChange
-    )
-    .subscribe();
-  return () => {
-    supabase.removeChannel(channel);
-  };
+  return subscribeRows(`match-${matchId}`, { event: 'UPDATE', table: 'matches', filter: `id=eq.${matchId}` }, onChange);
 }

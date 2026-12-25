@@ -1,3 +1,12 @@
+import { Platform } from 'react-native';
+
+// iOS uses Apple Maps (Expo Go for iOS has no Google Maps), which ignores
+// customMapStyle. Muted + dark + no POIs is the closest match it offers.
+export const APPLE_MAP_PROPS =
+  Platform.OS === 'ios'
+    ? ({ mapType: 'mutedStandard', userInterfaceStyle: 'dark', showsPointsOfInterests: false } as const)
+    : {};
+
 // Dark Google Maps style for every map surface.
 //
 // These are deliberately NOT the theme tokens. The first version reused them

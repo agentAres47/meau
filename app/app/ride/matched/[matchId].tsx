@@ -31,6 +31,7 @@ export default function MatchedRide() {
   const [busy, setBusy] = useState(false);
   const [endBusy, setEndBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   // F7: first time a user reaches a match is the contextual moment to ask for
   // notification permission (not cold on launch). No-op once decided.
@@ -57,8 +58,12 @@ export default function MatchedRide() {
 
   const load = useCallback(async () => {
     if (!matchId) return;
-    const s = await getMatchStatus(matchId);
-    setStatus(s);
+    try {
+      setStatus(await getMatchStatus(matchId));
+      setLoadFailed(false);
+    } catch {
+      setLoadFailed(true); // only shown when there is no ride on screen yet
+    }
   }, [matchId]);
 
   // #13 — the passenger's offered price is the final agreed fare (shown instead
@@ -155,16 +160,20 @@ export default function MatchedRide() {
     if (!matchId || !status) return;
     setBusy(true);
     setError(null);
+    // Our own cancel also arrives over Realtime; without this the person who
+    // cancelled could be told "Driver cancelled the ride".
+    leftRef.current = true;
     try {
       await cancelMatch(matchId);
       router.dismissTo(status.my_role === 'driver' ? '/(tabs)/driver' : '/(tabs)/passenger');
     } catch {
+      leftRef.current = false;
       setError('Could not cancel. Try again.');
       setBusy(false);
     }
   }
 
-  if (status === undefined) {
+  if (status === undefined && !loadFailed) {
     return (
       <Screen className="items-center justify-center" edges={['top']}>
         <ActivityIndicator color={colors.accent} />
@@ -176,6 +185,7 @@ export default function MatchedRide() {
     return (
       <Screen className="items-center justify-center px-6" edges={['top']}>
         <Text className="text-muted text-sm text-center">Couldn't load this ride.</Text>
+        <Button label="Try again" className="mt-4" onPress={load} />
         <Button
           label="Back"
           variant="secondary"

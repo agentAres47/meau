@@ -8,9 +8,10 @@ import { ChevronLeft, Send, ShieldCheck, Users } from 'lucide-react-native';
 import { colors } from '../../theme/tokens';
 import { formatDepart } from '../../lib/format';
 import { setActiveMatch, ensureNotificationPermission, clearNotifications } from '../../lib/notifications';
-import { endRide, subscribeMatch, getMatchCompletedAt } from '../../lib/match';
+import { endRide, subscribeMatch, isMatchOver } from '../../lib/match';
 import { matchHaptic } from '../../lib/haptics';
 import { Avatar } from '../../components/Avatar';
+import { Button } from '../../components/Button';
 import { Skeleton } from '../../components/Skeleton';
 import { useSession } from '../../store/session';
 import {
@@ -27,7 +28,6 @@ import {
   getAutopoolChatMeta,
   autopoolSummary,
   leavePool,
-  subscribeMatchStatus,
   type AutopoolChatMeta,
 } from '../../lib/autopool';
 
@@ -47,6 +47,9 @@ export default function MatchChat() {
   const [text, setText] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Bumped by "Try again" to re-run the load below.
+  const [attempt, setAttempt] = useState(0);
+  const [sending, setSending] = useState(false);
   const [endBusy, setEndBusy] = useState(false);
   const listRef = useRef<FlatList<Message>>(null);
   const insets = useSafeAreaInsets();
@@ -75,35 +78,44 @@ export default function MatchChat() {
     if (me?.id) void ensureNotificationPermission(me.id).catch(() => {});
   }, [me?.id]);
 
-  // Load meta + history, seed the system summary, THEN subscribe — subscribing
-  // before history is set would let an incoming message get clobbered by the
-  // setMessages(history) that lands after it.
+  const meId = me?.id;
+
+  // Messages are append-only, so a shorter list is just an older reply that
+  // arrived late.
+  const loadMessages = useCallback(async () => {
+    if (!matchId) return;
+    const next = await getMessages(matchId);
+    setMessages((prev) => (next.length >= prev.length ? next : prev));
+  }, [matchId]);
+
+  // Load meta + history and seed the system summary, then subscribe (which
+  // re-reads once connected, so nothing sent in between is missed).
   useEffect(() => {
-    if (!matchId || !me) return;
+    if (!matchId || !meId) return;
     let alive = true;
     let unsub = () => {};
+    setLoading(true);
+    setError(null);
     (async () => {
       try {
         const m = await getChatMeta(matchId);
         if (!alive) return;
         setMeta(m);
         if (m?.kind === 'autopool') {
-          const a = await getAutopoolChatMeta(matchId, me.id);
+          const a = await getAutopoolChatMeta(matchId, meId);
           if (!alive) return;
           setAutopool(a);
-          if (a) await ensureSystemMessage(matchId, me.id, autopoolSummary(a));
+          if (a) await ensureSystemMessage(matchId, meId, autopoolSummary(a));
         } else if (m) {
-          await ensureSystemMessage(matchId, me.id, matchSummary(m));
+          await ensureSystemMessage(matchId, meId, matchSummary(m));
         }
-        const history = await getMessages(matchId);
+        await loadMessages();
         if (!alive) return;
-        setMessages(history);
-        unsub = subscribeMessages(matchId, (msg) => {
-          // Realtime re-delivers our own inserts too — de-dupe by id.
-          setMessages((prev) => (prev.some((p) => p.id === msg.id) ? prev : [...prev, msg]));
-        });
+        unsub = subscribeMessages(matchId, loadMessages);
       } catch {
-        if (alive) setError("Couldn't open this chat.");
+        if (!alive) return;
+        setMeta(null); // shows the retry screen, not a chat that isn't live
+        setError("Couldn't open this chat.");
       } finally {
         if (alive) setLoading(false);
       }
@@ -112,30 +124,19 @@ export default function MatchChat() {
       alive = false;
       unsub();
     };
-  }, [matchId, me]);
-
-  // Autopool only: if the OTHER participant leaves (disbanding the pool),
-  // this side gets kicked back to the Auto Pool tab too -- their own session
-  // is already back to 'waiting' server-side, so they resume searching
-  // immediately with no re-picking.
-  useEffect(() => {
-    if (!matchId || meta?.kind !== 'autopool') return;
-    return subscribeMatchStatus(matchId, (status) => {
-      if (status === 'disbanded') router.dismissTo('/(tabs)/autopool');
-    });
-  }, [matchId, meta?.kind]);
+  }, [matchId, meId, attempt, loadMessages]);
 
   // F8 (autopool): directed rides end from ride/matched/[matchId] — that
   // screen doesn't exist for autopool (which lands here directly), so "End
-  // ride" lives in this header instead. Realtime + a plain select (no new RPC,
-  // matches_participant_select already permits it) catch the OTHER poolers.
+  // ride" lives in this header instead. This catches the OTHER poolers, both
+  // when the ride is ended and when someone leaves and disbands the pool (their
+  // own session is already back to 'waiting', so they resume searching).
   // (Ratings were removed — ending just leaves to the Auto Pool tab.)
   useEffect(() => {
     if (!matchId || meta?.kind !== 'autopool') return;
     return subscribeMatch(matchId, async () => {
       if (ratedRef.current) return;
-      const completedAt = await getMatchCompletedAt(matchId);
-      if (completedAt) {
+      if ((await isMatchOver(matchId)) && !ratedRef.current) {
         ratedRef.current = true;
         router.dismissTo('/(tabs)/autopool');
       }
@@ -174,8 +175,9 @@ export default function MatchChat() {
           if (!matchId) return;
           try {
             await leavePool(matchId);
-          } finally {
             router.dismissTo('/(tabs)/autopool');
+          } catch {
+            setError("Couldn't leave this pool. Try again.");
           }
         },
       },
@@ -184,12 +186,19 @@ export default function MatchChat() {
 
   async function send(body: string, kind: 'text' | 'structured' = 'text') {
     const trimmed = body.trim();
-    if (!trimmed || !matchId || !me) return;
-    setText('');
+    if (!trimmed || !matchId || !me || sending) return;
+    setSending(true);
+    setError(null);
     try {
       await sendMessage(matchId, me.id, trimmed, kind);
+      // Only now is it safe to drop what they typed (and only if it's still it).
+      if (kind === 'text') setText((t) => (t.trim() === trimmed ? '' : t));
+      // Don't rely on Realtime to show our own message back to us.
+      void loadMessages().catch(() => {});
     } catch {
       setError("Message didn't send. Try again.");
+    } finally {
+      setSending(false);
     }
   }
 
@@ -209,6 +218,21 @@ export default function MatchChat() {
           <Skeleton width="40%" height={36} radius={18} style={{ alignSelf: 'flex-end' }} />
           <Skeleton width="60%" height={36} radius={18} style={{ alignSelf: 'flex-start' }} />
         </View>
+      </Screen>
+    );
+  }
+
+  // Couldn't open it at all: a retry, not a composer that sends into the void.
+  if (!meta) {
+    return (
+      <Screen className="items-center justify-center px-6 gap-4" edges={['top', 'bottom']}>
+        <Text className="text-muted text-sm text-center">{error ?? "Couldn't open this chat."}</Text>
+        <Button label="Try again" onPress={() => setAttempt((n) => n + 1)} />
+        <Button
+          label="Back"
+          variant="secondary"
+          onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
+        />
       </Screen>
     );
   }
@@ -342,7 +366,7 @@ export default function MatchChat() {
           />
           <Pressable
             onPress={() => send(text)}
-            disabled={!text.trim()}
+            disabled={!text.trim() || sending}
             accessibilityLabel="Send"
             className={`w-11 h-11 rounded-full items-center justify-center ${
               text.trim() ? 'bg-accent' : 'bg-surface2'
@@ -364,7 +388,7 @@ function RideMatchedCard({ meta }: { meta: ChatMeta }) {
       <Row label="From" value={meta.origin_label} />
       <Row label="To" value={meta.dest_label} />
       {meta.depart_at ? <Row label="Departure" value={formatDepart(meta.depart_at)} /> : null}
-      {meta.price_per_seat != null ? <Row label="Fare" value={`₹${meta.price_per_seat}/seat`} /> : null}
+      {meta.fare != null ? <Row label="Fare" value={`₹${meta.fare}`} /> : null}
     </View>
   );
 }

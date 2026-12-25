@@ -1,4 +1,4 @@
-import { supabase, channelTopic } from './supabase';
+import { supabase, subscribeRows } from './supabase';
 import { logDbError } from './dbError';
 import type { Place } from './maps';
 
@@ -75,7 +75,12 @@ export async function callMatching<T>(path: string, body: unknown): Promise<T> {
   }
 
   if (res.status === 401) throw new Error('Your session expired. Sign in again.');
-  if (!res.ok) throw new Error(`match_${res.status}`);
+  // Shown to the user as-is, so never leak a status code. 4xx here means the
+  // ride/request moved on without us; anything else is our fault and retryable.
+  if ([403, 404, 409].includes(res.status)) {
+    throw new Error("That's no longer available. It may have been taken or cancelled.");
+  }
+  if (!res.ok) throw new Error('Something went wrong on our side. Try again.');
   return (await res.json()) as T;
 }
 
@@ -106,17 +111,7 @@ export async function getRequestState(requestId: string): Promise<RequestState |
 
 // Realtime on the passenger's own request row -> callback on any change.
 export function subscribeRequest(requestId: string, onChange: () => void): () => void {
-  const channel = supabase
-    .channel(channelTopic(`request-${requestId}`))
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'ride_requests', filter: `id=eq.${requestId}` },
-      onChange
-    )
-    .subscribe();
-  return () => {
-    supabase.removeChannel(channel);
-  };
+  return subscribeRows(`request-${requestId}`, { event: '*', table: 'ride_requests', filter: `id=eq.${requestId}` }, onChange);
 }
 
 export async function getMatchId(requestId: string): Promise<string | null> {
@@ -141,6 +136,8 @@ export type ActiveRequest = {
 };
 
 // The passenger's current live request, if any (used to gate re-requesting).
+// Throws rather than returning null: "couldn't check" must not look like "no
+// active ride", which would let them start a second one.
 export async function getActiveRequest(passengerId: string): Promise<ActiveRequest | null> {
   const { data, error } = await supabase
     .from('ride_requests')
@@ -151,5 +148,6 @@ export async function getActiveRequest(passengerId: string): Promise<ActiveReque
     .limit(1)
     .maybeSingle();
   logDbError('getActiveRequest', error);
+  if (error) throw new Error('Could not check your current ride.');
   return (data as ActiveRequest) ?? null;
 }

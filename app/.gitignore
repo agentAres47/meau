@@ -32,6 +32,7 @@ yarn-error.*
 
 # env files (keep .env.example)
 .env
+.env.bak*
 .env*.local
 
 # typescript

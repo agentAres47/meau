@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import { logDbError } from './dbError';
 
 export type DriverStatus = 'none' | 'pending' | 'approved' | 'rejected';
 
@@ -6,13 +7,15 @@ export type DriverStatus = 'none' | 'pending' | 'approved' | 'rejected';
 export async function getDriverStatus(
   profileId: string
 ): Promise<{ status: DriverStatus; reason: string | null }> {
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from('driver_verifications')
     .select('status, reject_reason')
     .eq('profile_id', profileId)
     .order('created_at', { ascending: false })
     .limit(1)
     .maybeSingle();
+  logDbError('getDriverStatus', error);
+  if (error) throw new Error('Could not check your driver status.');
   if (!data) return { status: 'none', reason: null };
   return { status: data.status as DriverStatus, reason: data.reject_reason ?? null };
 }

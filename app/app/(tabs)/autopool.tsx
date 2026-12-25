@@ -27,6 +27,8 @@ export default function AutoPool() {
   const profile = useSession((s) => s.profile);
   const [session, setSession] = useState<PoolSession | null | undefined>(undefined);
   const [notice, setNotice] = useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
 
   // Bug 5: always resolve `session` to a definite value. Previously an early
   // return when `profile` was momentarily null (e.g. right after navigating
@@ -40,8 +42,9 @@ export default function AutoPool() {
     }
     try {
       setSession(await getActivePoolSession(profile.id));
+      setLoadFailed(false);
     } catch {
-      setSession(null);
+      setLoadFailed(true); // only shown before the first successful check
     }
   }, [profile]);
 
@@ -52,12 +55,14 @@ export default function AutoPool() {
   );
 
   // While waiting, watch our own session row for a match (or expiry/cancel).
+  const profileId = profile?.id;
+  const waitingId = session?.status === 'waiting' ? session.id : null;
   useEffect(() => {
-    if (!session || session.status !== 'waiting' || !profile) return;
+    if (!waitingId || !profileId) return;
     let active = true;
 
     const onChange = async () => {
-      const s = await getActivePoolSession(profile.id);
+      const s = await getActivePoolSession(profileId);
       if (!active) return;
       if (!s) {
         setNotice('No one right now — try scheduled or retry.');
@@ -65,38 +70,58 @@ export default function AutoPool() {
         return;
       }
       if (s.status === 'matched' && s.pool_group_id) {
+        active = false; // one navigation, even if two re-reads overlap
         matchHaptic();
+        setSession(s); // coming back to this tab shows the pool, not the picker
         const matchId = await getPoolMatchId(s.pool_group_id);
-        if (active && matchId) router.dismissTo(`/match/${matchId}`);
-        return;
+        if (matchId) router.dismissTo(`/match/${matchId}`);
       }
-      setSession(s);
     };
 
-    const unsub = subscribePoolSession(session.id, onChange);
-
-    // One-shot reconcile to close a subscribe-after-match race: a scheduler
-    // tick (the 5s Node loop, or the 60s pg_cron backstop) could pool this
-    // session in the gap between createPoolSession committing and this
-    // subscription attaching — that 'matched' Realtime event would fire before
-    // we're listening and be missed, stranding us on "Searching…". Re-reading
-    // once here catches a match that already happened. Guarded to only act on a
-    // matched/gone transition (never setSession for the still-waiting case) so
-    // it adds no re-render churn. See PHASE0_FAILURE_ANALYSIS.md.
-    (async () => {
-      const s = await getActivePoolSession(profile.id);
-      if (active && s?.status === 'matched' && s.pool_group_id) {
-        matchHaptic();
-        const matchId = await getPoolMatchId(s.pool_group_id);
-        if (active && matchId) router.dismissTo(`/match/${matchId}`);
-      }
-    })();
+    // Also re-reads once connected, which closes the subscribe-after-match race
+    // (a pool formed in the gap before we were listening). See
+    // PHASE0_FAILURE_ANALYSIS.md.
+    const unsub = subscribePoolSession(waitingId, onChange);
 
     return () => {
       active = false;
       unsub();
     };
-  }, [session, profile]);
+  }, [waitingId, profileId]);
+
+  if (session === undefined && loadFailed) {
+    return (
+      <Screen className="items-center justify-center px-6 gap-4" edges={['top']}>
+        <Text className="text-muted text-sm text-center">
+          Couldn't check for a pool in progress. Check your connection.
+        </Text>
+        <Button label="Try again" onPress={load} />
+      </Screen>
+    );
+  }
+
+  // Still in a pool but not in its chat (e.g. swiped back). Showing the picker
+  // here would strand them: no way back in, and able to start a second pool.
+  if (session?.status === 'matched') {
+    return (
+      <Screen className="items-center justify-center px-6 gap-4" edges={['top']}>
+        <Text className="text-text text-lg font-bold">You're in a pool</Text>
+        <Text className="text-muted text-sm text-center">
+          {PRESET_ROUTES.find((r) => r.code === session.route_code)?.label}
+        </Text>
+        {notice ? <Text className="text-danger text-sm text-center">{notice}</Text> : null}
+        <Button
+          label="Open chat"
+          onPress={async () => {
+            setNotice(null);
+            const matchId = session.pool_group_id ? await getPoolMatchId(session.pool_group_id) : null;
+            if (matchId) router.push(`/match/${matchId}`);
+            else setNotice("Couldn't open the chat. Try again.");
+          }}
+        />
+      </Screen>
+    );
+  }
 
   if (session === undefined) {
     return (
@@ -111,13 +136,18 @@ export default function AutoPool() {
       <Waiting
         session={session}
         notice={notice}
+        cancelling={cancelling}
         onCancel={async () => {
           setNotice(null);
+          setCancelling(true);
           try {
             await cancelPoolSession(session.id);
+            setNotice(null); // Realtime may have beaten us to "No one right now"
             setSession(null);
           } catch {
             setNotice("Couldn't cancel this pool. Check your connection and try again.");
+          } finally {
+            setCancelling(false);
           }
         }}
       />
@@ -135,7 +165,17 @@ export default function AutoPool() {
   );
 }
 
-function Waiting({ session, notice, onCancel }: { session: PoolSession; notice: string | null; onCancel: () => void }) {
+function Waiting({
+  session,
+  notice,
+  cancelling,
+  onCancel,
+}: {
+  session: PoolSession;
+  notice: string | null;
+  cancelling: boolean;
+  onCancel: () => void;
+}) {
   const route = PRESET_ROUTES.find((r) => r.code === session.route_code);
   return (
     <Screen className="items-center justify-center px-6" edges={['top', 'bottom']}>
@@ -150,7 +190,7 @@ function Waiting({ session, notice, onCancel }: { session: PoolSession; notice: 
           </Text>
         </View>
         {notice ? <Text className="text-danger text-sm text-center">{notice}</Text> : null}
-        <Button label="Cancel" variant="ghost" onPress={onCancel} />
+        <Button label="Cancel" variant="ghost" loading={cancelling} onPress={onCancel} />
       </View>
     </Screen>
   );

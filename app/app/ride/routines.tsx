@@ -214,10 +214,12 @@ function RoutineComposer({ onCancel, onSaved }: { onCancel: () => void; onSaved:
 
   useEffect(() => {
     if (!profile) return;
-    getMyVehicle(profile.id).then((v) => {
-      setVehicle(v);
-      if (v) setSeats(Math.min(v.seats, 6));
-    });
+    getMyVehicle(profile.id)
+      .then((v) => {
+        setVehicle(v);
+        if (v) setSeats(Math.min(v.seats, 6));
+      })
+      .catch(() => {}); // save() looks it up again
   }, [profile?.id]);
 
   function toggleDay(d: number) {
@@ -229,19 +231,20 @@ function RoutineComposer({ onCancel, onSaved }: { onCancel: () => void; onSaved:
     setError(null);
     if (!profile) return;
     if (!origin || !dest) return setError('Set where this trip starts and ends.');
-    if (!vehicle) return setError('Add a vehicle in your profile first.');
     if (days.length === 0) return setError('Pick at least one day.');
     if (!time) return setError('Pick a departure time.');
 
     setBusy(true);
     try {
+      const car = vehicle ?? (await getMyVehicle(profile.id));
+      if (!car) return setError('Add a vehicle in your profile first.');
       // The route (and the fare derived from its distance) is resolved once, at
       // save time — a routine's road route doesn't change day to day, and this
       // keeps the scheduled publish free of any network call.
       const route = await getRoute(origin, dest);
       await createRoutine({
         driverId: profile.id,
-        vehicleId: vehicle.id,
+        vehicleId: car.id,
         origin,
         dest,
         routePolyline: route.encoded,

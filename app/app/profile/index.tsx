@@ -8,6 +8,7 @@ import { Avatar } from '../../components/Avatar';
 import { Badge } from '../../components/Badge';
 import { Card } from '../../components/Card';
 import { Button } from '../../components/Button';
+import { Skeleton } from '../../components/Skeleton';
 import { useSession } from '../../store/session';
 import { getDriverStatus, type DriverStatus } from '../../lib/driver';
 
@@ -21,11 +22,17 @@ export default function Profile() {
   const profile = useSession((s) => s.profile);
   const signOut = useSession((s) => s.signOut);
   const [driver, setDriver] = useState<{ status: DriverStatus; reason: string | null } | null>(null);
+  const [driverFailed, setDriverFailed] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
       let alive = true;
-      if (profile) getDriverStatus(profile.id).then((d) => alive && setDriver(d));
+      setDriverFailed(false);
+      if (profile) {
+        getDriverStatus(profile.id)
+          .then((d) => alive && setDriver(d))
+          .catch(() => alive && setDriverFailed(true));
+      }
       return () => {
         alive = false;
       };
@@ -67,7 +74,7 @@ export default function Profile() {
           {profile.department ? <Row label="Department" value={profile.department} /> : null}
         </Card>
 
-        <DriverSection isVerified={profile.is_driver_verified} driver={driver} />
+        <DriverSection isVerified={profile.is_driver_verified} driver={driver} failed={driverFailed} />
 
         <Pressable
           onPress={() => router.push('/profile/history')}
@@ -98,9 +105,11 @@ function Row({ label, value }: { label: string; value: string }) {
 function DriverSection({
   isVerified,
   driver,
+  failed,
 }: {
   isVerified: boolean;
   driver: { status: DriverStatus; reason: string | null } | null;
+  failed: boolean;
 }) {
   if (isVerified) {
     return (
@@ -114,7 +123,21 @@ function DriverSection({
     );
   }
 
-  if (driver?.status === 'pending') {
+  // Unknown is not "never applied": offering the form here would let someone
+  // with a pending licence submit a second one.
+  if (!driver) {
+    return failed ? (
+      <Card>
+        <Text className="text-muted text-sm">
+          Couldn't check your driver status. Reopen this page to try again.
+        </Text>
+      </Card>
+    ) : (
+      <Skeleton height={64} radius={24} />
+    );
+  }
+
+  if (driver.status === 'pending') {
     return (
       <Card className="flex-row items-center gap-3">
         <Clock color={colors.accent} size={22} />

@@ -1,4 +1,5 @@
-import { supabase, channelTopic } from './supabase';
+import { supabase, subscribeRows } from './supabase';
+import { isMatchOver } from './match';
 import { logDbError } from './dbError';
 import { formatDepart } from './format';
 
@@ -66,6 +67,9 @@ export async function getActivePoolSession(profileId: string): Promise<PoolSessi
     .limit(1)
     .maybeSingle();
   logDbError('getActivePoolSession', error);
+  // "Couldn't check" must not read as "not in a pool": that would show the
+  // picker and let them start a second one.
+  if (error) throw new Error('Could not check your pool.');
   return (data as PoolSession) ?? null;
 }
 
@@ -76,17 +80,7 @@ export async function cancelPoolSession(sessionId: string): Promise<void> {
 
 // Realtime on the passenger's own session row -> callback on any change.
 export function subscribePoolSession(sessionId: string, onChange: () => void): () => void {
-  const channel = supabase
-    .channel(channelTopic(`pool-${sessionId}`))
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'auto_pool_sessions', filter: `id=eq.${sessionId}` },
-      onChange
-    )
-    .subscribe();
-  return () => {
-    supabase.removeChannel(channel);
-  };
+  return subscribeRows(`pool-${sessionId}`, { event: '*', table: 'auto_pool_sessions', filter: `id=eq.${sessionId}` }, onChange);
 }
 
 // Disbands the pool: the caller's own session is cancelled, everyone else's
@@ -95,23 +89,6 @@ export function subscribePoolSession(sessionId: string, onChange: () => void): (
 export async function leavePool(matchId: string): Promise<void> {
   const { error } = await supabase.rpc('leave_autopool', { p_match_id: matchId });
   if (error) throw new Error(error.message);
-}
-
-// Realtime on the matches row -> callback with the new status ('disbanded'
-// when either side leaves). Used by the autopool chat screen so the
-// participant who DIDN'T leave gets kicked back to searching live.
-export function subscribeMatchStatus(matchId: string, onChange: (status: string) => void): () => void {
-  const channel = supabase
-    .channel(channelTopic(`match-status-${matchId}`))
-    .on(
-      'postgres_changes',
-      { event: 'UPDATE', schema: 'public', table: 'matches', filter: `id=eq.${matchId}` },
-      (payload) => onChange((payload.new as { status: string }).status)
-    )
-    .subscribe();
-  return () => {
-    supabase.removeChannel(channel);
-  };
 }
 
 export async function getPoolMatchId(poolGroupId: string): Promise<string | null> {
@@ -140,9 +117,7 @@ export async function resumeHref(profileId: string): Promise<string | null> {
     // hiccup (don't restore) rather than open (restore anyway) — the real fix
     // for the sticky-notification version of #12 is in notifications.ts, but a
     // silent error here shouldn't independently reintroduce the same trap.
-    const { data, error } = await supabase.from('matches').select('completed_at').eq('id', matchId).maybeSingle();
-    if (error) return null;
-    if ((data as { completed_at: string | null } | null)?.completed_at) return null;
+    if (await isMatchOver(matchId).catch(() => true)) return null;
     return `/match/${matchId}`;
   }
   return '/(tabs)/autopool'; // 'waiting'

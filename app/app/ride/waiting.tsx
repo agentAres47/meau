@@ -20,6 +20,8 @@ export default function Waiting() {
   const count = n ? parseInt(n, 10) : 0;
   const done = useRef(false);
   const [step, setStep] = useState(0);
+  const [cancelling, setCancelling] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     const t = setInterval(() => setStep((s) => (s + 1) % SEARCH_STEPS.length), 2200);
@@ -37,6 +39,10 @@ export default function Waiting() {
       matchHaptic();
       const matchId = await getMatchId(rid);
       if (matchId) router.replace(`/ride/matched/${matchId}`);
+      // The match row can lag the status flip. The passenger tab already
+      // retries that lookup and offers a Retry, so hand over instead of sitting
+      // here forever.
+      else router.dismissTo('/(tabs)/passenger');
       return;
     }
     // Terminal without a match (BUG 2): every targeted driver declined, or the
@@ -63,8 +69,17 @@ export default function Waiting() {
   async function onCancel() {
     // Suppress the "No ride found" alert for our OWN cancel (both set 'cancelled').
     done.current = true;
-    if (rid) await cancelRequest(rid);
-    router.dismissTo('/(tabs)/passenger');
+    setCancelling(true);
+    setError(null);
+    try {
+      if (rid) await cancelRequest(rid);
+      router.dismissTo('/(tabs)/passenger');
+    } catch (e) {
+      // Still searching: listen for a match again.
+      done.current = false;
+      setCancelling(false);
+      setError(e instanceof Error ? e.message : 'Could not cancel. Try again.');
+    }
   }
 
   return (
@@ -77,7 +92,8 @@ export default function Waiting() {
           </Text>
           <Text className="text-muted text-sm">{SEARCH_STEPS[step]}</Text>
         </View>
-        <Button label="Cancel" variant="ghost" onPress={onCancel} />
+        {error ? <Text className="text-danger text-sm text-center">{error}</Text> : null}
+        <Button label="Cancel" variant="ghost" loading={cancelling} onPress={onCancel} />
       </View>
     </Screen>
   );

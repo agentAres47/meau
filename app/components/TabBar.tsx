@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { View, Pressable, Text } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { useSharedValue, useAnimatedStyle, withTiming, Easing } from 'react-native-reanimated';
-import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
+import type { BottomTabBarProps } from 'expo-router/js-tabs';
 import { Car, Search, Users, type LucideIcon } from 'lucide-react-native';
 import { colors, motion, spacing } from '../theme/tokens';
 import { DarkGlass } from './DarkGlass';
@@ -27,7 +27,7 @@ export const DOCK_HEIGHT = 52; // rendered height: py-1.5 padding + icon + label
 // pill/capsule behind the active tab (that read as "an unnecessary inner
 // rectangle" per design feedback) — active state is color + a small, timing-
 // based (never spring-based, so it structurally cannot overshoot) icon scale.
-export function TabBar({ state, navigation }: BottomTabBarProps) {
+export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
   // While live as a driver, the other tabs are locked (see store/driverLive).
   const live = useDriverLive((s) => s.live);
@@ -57,7 +57,7 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
               warningHaptic();
               return;
             }
-            const event = navigation.emit({
+            const event = emitter.emit({
               type: 'tabPress',
               target: route.key,
               canPreventDefault: true,
@@ -66,7 +66,7 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
               if (profileId && isHomeTab(route.name)) {
                 void saveLastHomeTab(profileId, route.name).catch(() => {});
               }
-              navigation.navigate(route.name);
+              navigateToTab(route.key);
             }
           }
 

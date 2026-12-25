@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ElementRef } from 'react';
-import { View, Text, Pressable } from 'react-native';
+import { Alert, View, Text, Pressable } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import BottomSheet, { BottomSheetScrollView, BottomSheetModal } from '@gorhom/bottom-sheet';
@@ -65,10 +65,12 @@ export default function Driver() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [cancelError, setCancelError] = useState<string | null>(null);
 
-  const refresh = useCallback(async () => {
+  // `quiet`: a background re-read (Realtime, app foregrounded) that fails must
+  // not replace a working screen with an error.
+  const refresh = useCallback(async (quiet = false) => {
     const p = useSession.getState().profile;
     if (!p) return;
-    setLoadError(null);
+    if (!quiet) setLoadError(null);
     try {
       const [d, t] = await Promise.all([
         getDriverStatus(p.id),
@@ -77,8 +79,9 @@ export default function Driver() {
       setStatus(d.status);
       setToken(t);
       setMatched(t ? await getMatchedPassengers(t.id) : []);
+      setLoadError(null);
     } catch {
-      setLoadError("We couldn't verify your active ride. Check your connection and try again.");
+      if (!quiet) setLoadError("We couldn't verify your active ride. Check your connection and try again.");
     } finally {
       setLoading(false);
     }
@@ -103,16 +106,26 @@ export default function Driver() {
   // manual refocus (BUG 3).
   useEffect(() => {
     if (!profile?.id) return;
-    return subscribeMatchedRequests(profile.id, refresh);
+    return subscribeMatchedRequests(profile.id, () => refresh(true));
   }, [profile?.id, refresh]);
 
-  async function onCancel() {
-    if (!token) return;
+  function onCancel() {
+    if (matched.length === 0) return void cancelRide();
+    const n = matched.length;
+    Alert.alert('Cancel this ride?', `${n} matched passenger${n > 1 ? 's' : ''} will be told it's cancelled.`, [
+      { text: 'Keep ride', style: 'cancel' },
+      { text: 'Cancel ride', style: 'destructive', onPress: cancelRide },
+    ]);
+  }
+
+  async function cancelRide() {
+    if (!token || !profile) return;
     setBusy(true);
     setCancelError(null);
     try {
-      await cancelRideToken(token.id);
+      await cancelRideToken(token.id, profile.id);
       setToken(null);
+      setMatched([]);
     } catch (e) {
       // A failed cancel used to escape as an unhandled rejection: the spinner
       // stopped, the live card stayed exactly as it was, and nothing told the
@@ -181,10 +194,12 @@ export default function Driver() {
 
   useEffect(() => {
     if (profile?.is_driver_verified) {
-      getMyVehicle(profile.id).then((v) => {
-        setVehicle(v);
-        if (v) setSeats(Math.min(v.seats, 6));
-      });
+      getMyVehicle(profile.id)
+        .then((v) => {
+          setVehicle(v);
+          if (v) setSeats(Math.min(v.seats, 6));
+        })
+        .catch(() => {}); // openSeatsConfirm looks it up again
     }
   }, [profile?.id, profile?.is_driver_verified]);
 
@@ -246,10 +261,19 @@ export default function Driver() {
     whenSheetRef.current?.present();
   }
 
-  function openSeatsConfirm() {
+  async function openSeatsConfirm() {
     setFormError(null);
     if (!origin || !dest) return setFormError('Set your pickup and destination.');
-    if (!vehicle) return setFormError('Add a vehicle in your profile first.');
+    if (!vehicle) {
+      try {
+        const v = await getMyVehicle(profile!.id);
+        if (!v) return setFormError('Add a vehicle in your profile first.');
+        setVehicle(v);
+        setSeats(Math.min(v.seats, 6));
+      } catch (e) {
+        return setFormError(e instanceof Error ? e.message : 'Could not load your vehicle. Try again.');
+      }
+    }
     if (!route) return setFormError('Still getting the route — try again in a moment.');
     setConfirmError(null);
     seatSheetRef.current?.present();
@@ -382,7 +406,17 @@ export default function Driver() {
           handleIndicatorStyle={{ backgroundColor: colors.glassBorder }}
         >
           <BottomSheetScrollView contentContainerClassName="px-6 pt-2 pb-8 gap-4">
-            {!profile?.is_driver_verified ? (
+            {loading ? (
+              <TokenCardSkeleton />
+            ) : loadError && !token ? (
+              <EmptyState
+                icon={WifiOff}
+                title="Couldn't check your ride"
+                description={loadError}
+                actionLabel="Try again"
+                onAction={() => refresh()}
+              />
+            ) : !profile?.is_driver_verified ? (
               status === 'pending' ? (
                 <EmptyState
                   icon={Clock}
@@ -398,16 +432,6 @@ export default function Driver() {
                   onAction={() => router.push('/profile/become-driver')}
                 />
               )
-            ) : loading ? (
-              <TokenCardSkeleton />
-            ) : loadError ? (
-              <EmptyState
-                icon={WifiOff}
-                title="Couldn't check your ride"
-                description={loadError}
-                actionLabel="Try again"
-                onAction={refresh}
-              />
             ) : token ? (
               <>
                 <IncomingRequests driverId={profile.id} onMatched={refresh} />

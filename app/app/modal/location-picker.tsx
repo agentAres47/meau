@@ -174,9 +174,9 @@ export default function LocationPicker() {
           ListEmptyComponent={
             query.trim().length >= 3 ? (
               <Text className="text-muted text-sm text-center pt-6">
-                No matches. Check the Maps key is set, or use current location.
+                No matches yet. Try another spelling, or use your current location.
               </Text>
-            ) : null
+            ) : undefined
           }
         />
       )}

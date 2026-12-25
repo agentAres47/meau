@@ -40,10 +40,18 @@ export default function Passenger() {
   const [active, setActive] = useState<ActiveRequest | null | undefined>(undefined);
   // undefined = resolving, null = failed after retries, string = ready (H2).
   const [matchId, setMatchId] = useState<string | null | undefined>(undefined);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const loadActive = useCallback(async () => {
     if (!profile) return;
-    const a = await getActiveRequest(profile.id);
+    let a: ActiveRequest | null;
+    try {
+      a = await getActiveRequest(profile.id);
+    } catch {
+      setLoadFailed(true); // only shown before the first successful check
+      return;
+    }
+    setLoadFailed(false);
     setActive(a);
     if (a?.status === 'matched') {
       // The match row can lag the request's status flip. Brief bounded retry so
@@ -82,6 +90,23 @@ export default function Passenger() {
       router.dismissTo(`/ride/matched/${matchId}`);
     }
   }, [active, matchId, presentedInline]);
+
+  if (active === undefined && loadFailed) {
+    return (
+      <Screen className="items-center justify-center px-6 gap-4" edges={['top']}>
+        <Text className="text-muted text-sm text-center">
+          Couldn't check for a ride in progress. Check your connection.
+        </Text>
+        <Button
+          label="Try again"
+          onPress={() => {
+            setLoadFailed(false);
+            void loadActive();
+          }}
+        />
+      </Screen>
+    );
+  }
 
   if (active === undefined) {
     return (
@@ -270,8 +295,10 @@ function SearchForm() {
   // camera, and a stray re-frame here would fight it.
   useEffect(() => {
     if (phase !== 'idle') return;
+    let current = true; // a slow reply for the previous drop must not win
     if (pickup && drop) {
       getRoute(pickup, drop).then((r) => {
+        if (!current) return;
         setOffer(suggestedPrice(r.distanceKm));
         setRoute(r);
       });
@@ -285,6 +312,9 @@ function SearchForm() {
         );
       }
     }
+    return () => {
+      current = false;
+    };
   }, [pickup, drop, phase]);
 
   // NOTE: there is deliberately no imperative snapToIndex(1) here. A previous
@@ -413,7 +443,12 @@ function SearchForm() {
         desiredTime: now ? new Date() : when,
         offeredPrice: offer,
       });
-      if (searchToken.current !== token) return;
+      if (searchToken.current !== token) {
+        // Cancelled while the row was being created: abandonSearch had no id to
+        // cancel yet, so clean it up here or it stays live for 30 minutes.
+        cancelRequest(rid).catch(() => {});
+        return;
+      }
       setRequestId(rid);
       // Publish early so the tab's active-request gate recognises this request
       // as one we're already showing, instead of redirecting to /ride/waiting.
@@ -503,8 +538,8 @@ function SearchForm() {
       setPreviewToken(null);
       useSearch.getState().reset();
       router.push(`/ride/waiting?rid=${rid}&n=${n}`);
-    } catch {
-      setSearchError("Couldn't reach those drivers. Try again.");
+    } catch (e) {
+      setSearchError(e instanceof Error ? e.message : "Couldn't reach those drivers. Try again.");
     } finally {
       setBusy(false);
     }

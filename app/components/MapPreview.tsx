@@ -1,7 +1,7 @@
 import { StyleSheet } from 'react-native';
-import MapView, { PROVIDER_GOOGLE, Polyline, type LatLng } from 'react-native-maps';
+import MapView, { Polyline, type LatLng } from 'react-native-maps';
 import { colors } from '../theme/tokens';
-import { DARK_MAP_STYLE_PREVIEW } from '../lib/mapStyle';
+import { APPLE_MAP_PROPS, DARK_MAP_STYLE_PREVIEW } from '../lib/mapStyle';
 import { PickupMarker, DestinationMarker } from './MapMarkers';
 
 type Props = {
@@ -14,7 +14,7 @@ type Props = {
 export function MapPreview({ region, path, markers, height = 160 }: Props) {
   return (
     <MapView
-      provider={PROVIDER_GOOGLE}
+      {...APPLE_MAP_PROPS}
       customMapStyle={DARK_MAP_STYLE_PREVIEW}
       style={[styles.map, { height }]}
       initialRegion={{

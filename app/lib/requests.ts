@@ -1,4 +1,4 @@
-import { supabase, channelTopic } from './supabase';
+import { supabase, subscribeRows } from './supabase';
 import { logDbError } from './dbError';
 import { callMatching } from './passenger';
 
@@ -16,22 +16,13 @@ export type Incoming = {
 export async function getIncoming(driverId: string): Promise<Incoming[]> {
   const { data, error } = await supabase.rpc('driver_incoming', { p_driver_id: driverId });
   logDbError('driver_incoming', error);
+  if (error) throw new Error('Could not load ride requests.');
   return (data as Incoming[]) ?? [];
 }
 
 // Realtime: any change to this driver's targets -> callback (refetch).
 export function subscribeDriverTargets(driverId: string, onChange: () => void): () => void {
-  const channel = supabase
-    .channel(channelTopic(`targets-${driverId}`))
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'request_targets', filter: `driver_id=eq.${driverId}` },
-      onChange
-    )
-    .subscribe();
-  return () => {
-    supabase.removeChannel(channel);
-  };
+  return subscribeRows(`targets-${driverId}`, { event: '*', table: 'request_targets', filter: `driver_id=eq.${driverId}` }, onChange);
 }
 
 // Atomic accept via the matching service. Returns match_id or throws.
@@ -76,6 +67,7 @@ export type IncomingDetail = {
 export async function getIncomingDetail(requestId: string): Promise<IncomingDetail | null> {
   const { data, error } = await supabase.rpc('incoming_request_detail', { p_request_id: requestId });
   logDbError('incoming_request_detail', error);
+  if (error) throw new Error('Could not load this request.');
   return (data?.[0] as IncomingDetail) ?? null;
 }
 
@@ -83,17 +75,7 @@ export async function getIncomingDetail(requestId: string): Promise<IncomingDeta
 // their ride_requests row flips to 'cancelled' -> callback (refetch) so the
 // driver's matched-passenger list updates without a manual refresh.
 export function subscribeMatchedRequests(driverId: string, onChange: () => void): () => void {
-  const channel = supabase
-    .channel(channelTopic(`matched-reqs-${driverId}`))
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'ride_requests', filter: `matched_driver_id=eq.${driverId}` },
-      onChange
-    )
-    .subscribe();
-  return () => {
-    supabase.removeChannel(channel);
-  };
+  return subscribeRows(`matched-reqs-${driverId}`, { event: '*', table: 'ride_requests', filter: `matched_driver_id=eq.${driverId}` }, onChange);
 }
 
 export type MatchedPassenger = {
@@ -109,5 +91,6 @@ export type MatchedPassenger = {
 export async function getMatchedPassengers(tokenId: string): Promise<MatchedPassenger[]> {
   const { data, error } = await supabase.rpc('driver_matched_passengers', { p_token_id: tokenId });
   logDbError('driver_matched_passengers', error);
+  if (error) throw new Error('Could not load your passengers.');
   return (data as MatchedPassenger[]) ?? [];
 }
