@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from 'react';
-import { View, Text, ScrollView, Pressable, ActivityIndicator, Image, RefreshControl, Alert } from 'react-native';
+import { View, Text, ScrollView, Pressable, ActivityIndicator, Image, RefreshControl } from 'react-native';
+import { Alert } from '../../components/AppAlert';
 import { router } from 'expo-router';
 import { Trash2 } from 'lucide-react-native';
 import { Screen } from '../../components/Screen';

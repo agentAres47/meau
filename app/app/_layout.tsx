@@ -10,6 +10,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { colors } from '../theme/tokens';
 import { motion } from '../theme/tokens';
+import { AlertHost } from '../components/AppAlert';
 import { useSession } from '../store/session';
 import { useDriverLive } from '../store/driverLive';
 import { getMyActiveToken } from '../lib/rides';
@@ -209,6 +210,7 @@ export default function RootLayout() {
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: colors.bg }}>
       <KeyboardProvider>
       <SafeAreaProvider>
+        <AlertHost>
         <BottomSheetModalProvider>
           <QueryClientProvider client={queryClient}>
             <StatusBar style="light" />
@@ -223,6 +225,7 @@ export default function RootLayout() {
             />
           </QueryClientProvider>
         </BottomSheetModalProvider>
+        </AlertHost>
       </SafeAreaProvider>
       </KeyboardProvider>
     </GestureHandlerRootView>

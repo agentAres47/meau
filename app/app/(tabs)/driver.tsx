@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ElementRef } from 'react';
-import { Alert, View, Text, Pressable } from 'react-native';
+import { View, Text, Pressable } from 'react-native';
+import { Alert } from '../../components/AppAlert';
 import { router, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import BottomSheet, { BottomSheetScrollView, BottomSheetModal } from '@gorhom/bottom-sheet';

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ElementRef } from 'react';
-import { View, Text, ScrollView, Pressable, Alert, ActivityIndicator } from 'react-native';
+import { View, Text, ScrollView, Pressable, ActivityIndicator } from 'react-native';
+import { Alert } from '../../components/AppAlert';
 import { router, useFocusEffect } from 'expo-router';
 import { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { ChevronLeft, CalendarClock, Circle, MapPin, Clock, Pause, Play, Trash2 } from 'lucide-react-native';

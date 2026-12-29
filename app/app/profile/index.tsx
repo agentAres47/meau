@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
-import { Alert, View, Text, ScrollView, Pressable } from 'react-native';
+import { View, Text, ScrollView, Pressable } from 'react-native';
+import { Alert } from '../../components/AppAlert';
 import { router, useFocusEffect } from 'expo-router';
 import { Screen } from '../../components/Screen';
 import { ChevronLeft, ShieldCheck, Car, Clock, CircleAlert, History } from 'lucide-react-native';

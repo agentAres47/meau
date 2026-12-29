@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, FlatList, Pressable, TextInput, ScrollView, Alert, Platform } from 'react-native';
+import { View, Text, FlatList, Pressable, TextInput, ScrollView, Platform } from 'react-native';
+import { Alert } from '../../components/AppAlert';
 import { KeyboardAvoidingView, useKeyboardState } from 'react-native-keyboard-controller';
 import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';

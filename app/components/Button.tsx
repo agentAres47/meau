@@ -2,7 +2,7 @@ import { Text, ActivityIndicator, type PressableProps } from 'react-native';
 import { PressableScale } from './PressableScale';
 import { colors } from '../theme/tokens';
 
-type Variant = 'primary' | 'secondary' | 'ghost';
+type Variant = 'primary' | 'secondary' | 'ghost' | 'danger';
 
 type Props = PressableProps & {
   label: string;
@@ -18,12 +18,14 @@ const VARIANT_CLASSES: Record<Variant, string> = {
   // is a genuinely raised, distinguishable flat tone instead.
   secondary: 'bg-surface2 border border-glassBorder',
   ghost: 'bg-transparent',
+  danger: 'bg-danger/15 border border-danger/40',
 };
 
 const VARIANT_TEXT_CLASSES: Record<Variant, string> = {
   primary: 'text-bg',
   secondary: 'text-text',
   ghost: 'text-accent',
+  danger: 'text-danger',
 };
 
 // Soft pink glow under the primary CTA — the one place accent gets to bloom.
