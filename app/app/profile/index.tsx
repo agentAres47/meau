@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { View, Text, ScrollView, Pressable } from 'react-native';
+import { Alert, View, Text, ScrollView, Pressable } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { Screen } from '../../components/Screen';
 import { ChevronLeft, ShieldCheck, Car, Clock, CircleAlert, History } from 'lucide-react-native';
@@ -11,6 +11,7 @@ import { Button } from '../../components/Button';
 import { Skeleton } from '../../components/Skeleton';
 import { useSession } from '../../store/session';
 import { getDriverStatus, type DriverStatus } from '../../lib/driver';
+import { deleteMyAccount } from '../../lib/account';
 
 const ROLE_LABEL: Record<string, string> = {
   student: 'Student',
@@ -23,6 +24,7 @@ export default function Profile() {
   const signOut = useSession((s) => s.signOut);
   const [driver, setDriver] = useState<{ status: DriverStatus; reason: string | null } | null>(null);
   const [driverFailed, setDriverFailed] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
@@ -40,6 +42,29 @@ export default function Profile() {
   );
 
   if (!profile) return null;
+
+  async function onDelete() {
+    setDeleting(true);
+    try {
+      await deleteMyAccount(profile!);
+    } catch {
+      setDeleting(false);
+      Alert.alert('Account not deleted', 'Something went wrong. Check your connection and try again.');
+      return;
+    }
+    await signOut(); // status flips to 'onboarding' -> welcome
+  }
+
+  function confirmDelete() {
+    Alert.alert(
+      'Delete your account?',
+      "This permanently removes your profile, rides, chats and licence photo. Any ride you're in will be cancelled. This can't be undone.",
+      [
+        { text: 'Keep account', style: 'cancel' },
+        { text: 'Delete', style: 'destructive', onPress: onDelete },
+      ]
+    );
+  }
 
   return (
     <Screen edges={['top', 'bottom']}>
@@ -87,7 +112,17 @@ export default function Profile() {
           </Card>
         </Pressable>
 
-        <Button label="Sign out" variant="secondary" onPress={signOut} />
+        <Button label="Sign out" variant="secondary" disabled={deleting} onPress={signOut} />
+
+        <Pressable
+          onPress={confirmDelete}
+          disabled={deleting}
+          accessibilityRole="button"
+          accessibilityState={{ busy: deleting, disabled: deleting }}
+          className="py-4 items-center active:opacity-60"
+        >
+          <Text className="text-danger text-sm">{deleting ? 'Deleting your account…' : 'Delete account'}</Text>
+        </Pressable>
       </ScrollView>
     </Screen>
   );

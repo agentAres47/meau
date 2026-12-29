@@ -30,6 +30,8 @@ export type MatchStatus = {
 
 export async function getMatchStatus(matchId: string): Promise<MatchStatus | null> {
   const { data, error } = await supabase.rpc('match_status', { p_match_id: matchId });
+  // The other person deleted their account, which removes the ride with it.
+  if (error?.message.includes('match_not_found')) return null;
   logDbError('match_status', error);
   if (error) throw new Error('Could not load this ride.');
   return (data?.[0] as MatchStatus) ?? null;
@@ -78,7 +80,8 @@ export async function getMatchOfferedPrice(matchId: string): Promise<number | nu
   return (data as number | null) ?? null;
 }
 
-// Finished (someone tapped End ride) or disbanded (someone left the pool).
+// Finished (someone tapped End ride), disbanded (someone left the pool), or gone
+// (the other person deleted their account).
 // Plain select — RLS matches_participant_select already permits this.
 export async function isMatchOver(matchId: string): Promise<boolean> {
   const { data, error } = await supabase
@@ -87,7 +90,7 @@ export async function isMatchOver(matchId: string): Promise<boolean> {
     .eq('id', matchId)
     .maybeSingle();
   if (error) throw new Error('Could not check this ride.');
-  return !!data?.completed_at || data?.status === 'disbanded';
+  return !data || !!data.completed_at || data.status === 'disbanded';
 }
 
 // Realtime on a match row (fires on completed_at set) — used so the party who

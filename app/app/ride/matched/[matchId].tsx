@@ -59,7 +59,9 @@ export default function MatchedRide() {
   const load = useCallback(async () => {
     if (!matchId) return;
     try {
-      setStatus(await getMatchStatus(matchId));
+      const next = await getMatchStatus(matchId);
+      // A ride that vanishes while on screen was cancelled by an account deletion.
+      setStatus((prev) => next ?? (prev ? { ...prev, request_status: 'cancelled' } : null));
       setLoadFailed(false);
     } catch {
       setLoadFailed(true); // only shown when there is no ride on screen yet
