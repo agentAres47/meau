@@ -49,3 +49,8 @@ async function realVerify(_amizoneId: string, _password: string): Promise<Amizon
     'real Amizone verification not implemented (Cloudflare) — see AMIZONE-CLOUDFLARE-REALITY.md; keep MOCK_AMIZONE=true'
   );
 }
+
+// Drops blank values so an update can't erase what is already saved.
+export function knownFields<T extends Record<string, string | null>>(fields: T): Partial<T> {
+  return Object.fromEntries(Object.entries(fields).filter(([, v]) => v)) as Partial<T>;
+}

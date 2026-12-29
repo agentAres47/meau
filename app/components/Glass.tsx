@@ -1,4 +1,4 @@
-import { Platform, View, StyleSheet, type ViewProps } from 'react-native';
+import { View, StyleSheet, type ViewProps } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
 import { colors } from '../theme/tokens';
@@ -31,13 +31,10 @@ const SHEEN_LOCATIONS = [0, 0.28] as const;
 // (radius/border/fill/shadow) is style-driven so it stays consistent
 // everywhere.
 export function Glass({ overMap = false, intensity = 60, radius = 24, style, className, children, ...rest }: Props) {
-  // Real blur on BOTH platforms now, except over the map. Android previously
-  // fell back to the faux fill unconditionally, so every glass surface there
-  // was a flat translucent panel — the whole reason the app read as "not
-  // glassy" on Android while reference apps (which do blur Android too) didn't.
-  // expo-blur can do a genuine backdrop blur on Android via dimezisBlurView.
-  // `overMap` still opts out: that blur samples the view behind it every frame,
-  // which is exactly the cost we can't pay over a continuously-moving map.
+  // `overMap` opts out: blur samples the view behind it every frame, a cost we
+  // can't pay over a continuously-moving map.
+  // TODO(v2): Android shows a plain tint, not real blur. expo-blur now
+  // needs a BlurTargetView around the content behind the glass (`blurTarget`).
   const useBlur = !overMap;
 
   return (
@@ -47,7 +44,6 @@ export function Glass({ overMap = false, intensity = 60, radius = 24, style, cla
           <BlurView
             intensity={intensity}
             tint="dark"
-            experimentalBlurMethod={Platform.OS === 'android' ? 'dimezisBlurView' : 'none'}
             style={StyleSheet.absoluteFill}
           />
           <View style={[StyleSheet.absoluteFill, styles.tint]} pointerEvents="none" />

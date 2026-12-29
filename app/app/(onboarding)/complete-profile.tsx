@@ -85,9 +85,9 @@ export default function CompleteProfile() {
 
   const [fullName, setFullName] = useState(profile?.full_name ?? '');
   const [role, setRole] = useState<Profile['role']>(profile?.role ?? 'student');
-  const [phone, setPhone] = useState('');
-  const [gender, setGender] = useState<string | null>(null);
-  const [department, setDepartment] = useState<string | null>(null);
+  const [phone, setPhone] = useState(profile?.phone ?? '');
+  const [gender, setGender] = useState<string | null>(profile?.gender ?? null);
+  const [department, setDepartment] = useState<string | null>(profile?.department ?? null);
   const [photoUri, setPhotoUri] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -143,7 +143,8 @@ export default function CompleteProfile() {
         })
         .eq('id', profile!.id);
       if (updErr) throw updErr;
-      setStep(2);
+      if (profile!.is_driver_verified) await finish();
+      else setStep(2);
     } catch {
       setError("Couldn't save your profile. Try again.");
     } finally {
@@ -210,7 +211,7 @@ export default function CompleteProfile() {
             accessibilityRole="button"
             className="self-center active:opacity-80"
           >
-            <Avatar uri={photoUri} name={fullName || profile.amizone_id} size={88} />
+            <Avatar uri={photoUri ?? profile.photo_url} name={fullName || profile.amizone_id} size={88} />
             <Text className="text-accent text-xs text-center mt-2">
               {photoUri ? 'Change photo' : 'Add photo'}
             </Text>

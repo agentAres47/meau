@@ -21,13 +21,13 @@ export type Profile = {
 
 // Drives the session gate in app/index.tsx.
 // - onboarding: no session, or a session with no verified profile yet → welcome
-// - incomplete: verified profile exists but onboarding not finished (no phone)
+// - incomplete: verified profile exists but onboarding not finished (no phone or name)
 // - ready:      fully onboarded → tabs
 export type Status = 'loading' | 'onboarding' | 'incomplete' | 'ready';
 
 function deriveStatus(session: Session | null, profile: Profile | null): Status {
   if (!session || !profile) return 'onboarding';
-  if (!profile.phone) return 'incomplete';
+  if (!profile.phone || !profile.full_name?.trim()) return 'incomplete';
   return 'ready';
 }
 

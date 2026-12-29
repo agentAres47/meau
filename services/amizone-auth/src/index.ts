@@ -3,7 +3,7 @@ import express from 'express';
 import cors from 'cors';
 import rateLimit from 'express-rate-limit';
 import { createClient } from '@supabase/supabase-js';
-import { verifyAmizone } from './amizone.js';
+import { knownFields, verifyAmizone } from './amizone.js';
 
 const PORT = Number(process.env.PORT ?? 8080);
 const SUPABASE_URL = process.env.SUPABASE_URL;
@@ -30,7 +30,8 @@ type ProfileFields = {
 // Create or re-link a verified profile row (service role). Shared by both verify
 // paths. Releases this session from any other identity first (auth_user_id is
 // unique), then updates the existing row for this amizone_id or inserts a new
-// one — preserving user-completed fields (role, phone, gender) on re-login.
+// one — preserving everything the user filled in on re-login: the WebView path only
+// knows the Amizone id, so blanks must never overwrite a saved name/department.
 // Returns null on success or a short error code.
 async function linkProfile(authUserId: string, p: ProfileFields): Promise<string | null> {
   const { error: relErr } = await admin
@@ -52,9 +53,7 @@ async function linkProfile(authUserId: string, p: ProfileFields): Promise<string
       .from('profiles')
       .update({
         auth_user_id: authUserId,
-        full_name: p.full_name,
-        batch: p.batch,
-        department: p.department,
+        ...knownFields({ full_name: p.full_name, batch: p.batch, department: p.department }),
       })
       .eq('amizone_id', p.amizone_id);
     return error ? 'profile_link_failed' : null;
