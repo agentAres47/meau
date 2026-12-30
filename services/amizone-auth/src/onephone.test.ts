@@ -11,6 +11,7 @@ test('a second phone takes over, but only after the ride ends', async () => {
   let riding = false;
   let broken = false;
   let pushCleared = 0;
+  const told: string[] = [];
 
   const db = createServer((req, res) => {
     const url = new URL(req.url!, 'http://x');
@@ -34,6 +35,10 @@ test('a second phone takes over, but only after the ride ends', async () => {
         assert.equal(q.get('profile_id'), 'eq.p1');
         pushCleared++;
         return send([]);
+      }
+      if (url.pathname.startsWith('/realtime/v1/api/broadcast/')) {
+        told.push(decodeURIComponent(url.pathname.slice('/realtime/v1/api/broadcast/'.length)));
+        return send({}, 202);
       }
       if (url.pathname === '/rest/v1/profiles') {
         if (req.method === 'PATCH' && q.get('amizone_id') === 'eq.123456') owner = JSON.parse(raw).auth_user_id;
@@ -105,6 +110,10 @@ test('a second phone takes over, but only after the ride ends', async () => {
     assert.equal(await login('fourth'), '409 in_ride');
     assert.equal(await finish('fourth', true), '200 ok');
     assert.equal(owner, 'fourth');
+
+    // Each phone that lost the account was told at once, and nobody else.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.deepEqual(told, ['old', 'second', 'third'].map((id) => `account:${id}/events/moved`));
   } finally {
     server.kill();
     db.close();

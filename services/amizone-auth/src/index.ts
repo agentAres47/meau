@@ -44,6 +44,20 @@ async function inRide(profileId: string): Promise<boolean | null> {
   return ride.data.length > 0 || pool.data.length > 0;
 }
 
+// Makes the old phone log out right away instead of at its next 30 s check
+// (app/_layout.tsx listens). Only a hint: the phone checks for itself, so a lost
+// or faked one does no harm.
+async function tellOldPhone(authUserId: string): Promise<void> {
+  const channel = admin.channel(`account:${authUserId}`);
+  try {
+    await channel.httpSend('moved', {});
+  } catch (e) {
+    console.warn(`could not tell the old phone: ${e instanceof Error ? e.message : 'error'}`);
+  } finally {
+    await admin.removeChannel(channel);
+  }
+}
+
 // Create or re-link a verified profile row (service role). Shared by both verify
 // paths. Releases this session from any other identity first (auth_user_id is
 // unique), then updates the existing row for this amizone_id or inserts a new
@@ -91,6 +105,7 @@ async function linkProfile(authUserId: string, p: ProfileFields, force = false):
       // The old phone can no longer remove itself. The new one registers after login.
       const { error: pushErr } = await admin.from('push_tokens').delete().eq('profile_id', existing.id);
       if (pushErr) console.warn('could not clear the old phone\'s notifications');
+      void tellOldPhone(existing.auth_user_id!);
     }
     return null;
   }
