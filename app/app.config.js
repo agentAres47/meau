@@ -1,3 +1,5 @@
+const { withGradleProperties } = require('expo/config-plugins');
+
 // Extends app.json: injects the Google Maps key into the native Android config
 // from the environment so it's not committed. Needed for react-native-maps tiles
 // in a dev/production build (Places/Directions are REST and don't need this).
@@ -16,5 +18,14 @@ module.exports = ({ config }) => {
   if (process.env.GOOGLE_SERVICES_JSON) {
     config.android.googleServicesFile = process.env.GOOGLE_SERVICES_JSON;
   }
-  return config;
+  // SDK 58 strips "unused" code from release builds by default. That removed the
+  // database WorkManager (pulled in by the map) opens at startup, so the app closed
+  // on launch. ponytail: off entirely, costs some app size; to turn it back on, keep
+  // rules are needed for every library that loads classes by name.
+  return withGradleProperties(config, (c) => {
+    const key = 'android.enableMinifyInReleaseBuilds';
+    c.modResults = c.modResults.filter((p) => p.key !== key);
+    c.modResults.push({ type: 'property', key, value: 'false' });
+    return c;
+  });
 };
