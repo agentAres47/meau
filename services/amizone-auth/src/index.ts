@@ -27,26 +27,56 @@ type ProfileFields = {
   department: string | null;
 };
 
+// Verified logins waiting for a ride on the account's other phone to end, by auth
+// user id. ponytail: in memory, so a server restart means logging in again.
+const waiting = new Map<string, { profile: ProfileFields; since: number }>();
+const WAIT_MS = 12 * 60 * 60_000; // rides are closed after 12 hours at the latest (0039)
+
+// Matched with someone, as driver, passenger or in a pool. A ride still looking
+// for people doesn't count: it simply carries on, on the new phone. Null = unknown.
+async function inRide(profileId: string): Promise<boolean | null> {
+  const [ride, pool] = await Promise.all([
+    admin.from('ride_requests').select('id').eq('status', 'matched')
+      .or(`passenger_id.eq.${profileId},matched_driver_id.eq.${profileId}`).limit(1),
+    admin.from('auto_pool_sessions').select('id').eq('status', 'matched').eq('profile_id', profileId).limit(1),
+  ]);
+  if (ride.error || pool.error) return null;
+  return ride.data.length > 0 || pool.data.length > 0;
+}
+
 // Create or re-link a verified profile row (service role). Shared by both verify
 // paths. Releases this session from any other identity first (auth_user_id is
 // unique), then updates the existing row for this amizone_id or inserts a new
 // one — preserving everything the user filled in on re-login: the WebView path only
 // knows the Amizone id, so blanks must never overwrite a saved name/department.
-// Returns null on success or a short error code.
-async function linkProfile(authUserId: string, p: ProfileFields): Promise<string | null> {
+// One phone per account: linking here logs the other phone out, so while the
+// account is in a ride this answers 'in_ride' instead and remembers the login for
+// /finish-login. Returns null on success or a short error code.
+async function linkProfile(authUserId: string, p: ProfileFields, force = false): Promise<string | null> {
+  const { data: existing, error: selErr } = await admin
+    .from('profiles')
+    .select('id, auth_user_id')
+    .eq('amizone_id', p.amizone_id)
+    .maybeSingle();
+  if (selErr) return 'profile_lookup_failed';
+
+  const movingPhones = !!existing?.auth_user_id && existing.auth_user_id !== authUserId;
+  if (movingPhones && !force) {
+    const riding = await inRide(existing.id);
+    if (riding === null) return 'ride_lookup_failed';
+    if (riding) {
+      for (const [id, w] of waiting) if (Date.now() - w.since > WAIT_MS) waiting.delete(id);
+      if (!waiting.has(authUserId)) waiting.set(authUserId, { profile: p, since: Date.now() });
+      return 'in_ride';
+    }
+  }
+
   const { error: relErr } = await admin
     .from('profiles')
     .update({ auth_user_id: null })
     .eq('auth_user_id', authUserId)
     .neq('amizone_id', p.amizone_id);
   if (relErr) return 'profile_unbind_failed';
-
-  const { data: existing, error: selErr } = await admin
-    .from('profiles')
-    .select('id')
-    .eq('amizone_id', p.amizone_id)
-    .maybeSingle();
-  if (selErr) return 'profile_lookup_failed';
 
   if (existing) {
     const { error } = await admin
@@ -56,7 +86,13 @@ async function linkProfile(authUserId: string, p: ProfileFields): Promise<string
         ...knownFields({ full_name: p.full_name, batch: p.batch, department: p.department }),
       })
       .eq('amizone_id', p.amizone_id);
-    return error ? 'profile_link_failed' : null;
+    if (error) return 'profile_link_failed';
+    if (movingPhones) {
+      // The old phone can no longer remove itself. The new one registers after login.
+      const { error: pushErr } = await admin.from('push_tokens').delete().eq('profile_id', existing.id);
+      if (pushErr) console.warn('could not clear the old phone\'s notifications');
+    }
+    return null;
   }
 
   const { error } = await admin.from('profiles').insert({
@@ -130,7 +166,7 @@ app.post('/verify', verifyLimiter, async (req, res) => {
   }
 
   const linkErr = await linkProfile(authUserId, profile);
-  if (linkErr) return res.status(500).json({ error: linkErr });
+  if (linkErr) return res.status(linkErr === 'in_ride' ? 409 : 500).json({ error: linkErr });
 
   return res.json({ verified: true, profile });
 });
@@ -177,8 +213,27 @@ app.post('/verify-webview', verifyLimiter, async (req, res) => {
     batch: (body.batch ?? null)?.toString().slice(0, 100) || null,
     department: (body.department ?? null)?.toString().slice(0, 100) || null,
   });
-  if (linkErr) return res.status(500).json({ error: linkErr });
+  if (linkErr) return res.status(linkErr === 'in_ride' ? 409 : 500).json({ error: linkErr });
 
+  return res.json({ verified: true });
+});
+
+// The new phone asks this while it waits for the ride on the other phone to end.
+// `force` moves the ride here now: the other phone may be lost, dead or wiped.
+// Its own limiter: waiting phones ask every 15 s and must not use up campus logins.
+const finishLimiter = rateLimit({ windowMs: 60_000, max: 300, standardHeaders: true, legacyHeaders: false });
+app.post('/finish-login', finishLimiter, async (req, res) => {
+  const token = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
+  if (!token) return res.status(401).json({ error: 'missing_session' });
+  const authUserId = await resolveAuthUser(token);
+  if (!authUserId) return res.status(401).json({ error: 'invalid_session' });
+
+  const login = waiting.get(authUserId);
+  if (!login || Date.now() - login.since > WAIT_MS) return res.status(410).json({ error: 'login_expired' });
+
+  const linkErr = await linkProfile(authUserId, login.profile, req.body?.force === true);
+  if (linkErr) return res.status(linkErr === 'in_ride' ? 409 : 500).json({ error: linkErr });
+  waiting.delete(authUserId);
   return res.json({ verified: true });
 });
 
