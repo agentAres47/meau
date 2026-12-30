@@ -3,7 +3,7 @@ import express from 'express';
 import cors from 'cors';
 import rateLimit from 'express-rate-limit';
 import { createClient } from '@supabase/supabase-js';
-import { knownFields, verifyAmizone } from './amizone.js';
+import { knownFields, verifyAmizone, whoseLogin, withoutId } from './amizone.js';
 
 const PORT = Number(process.env.PORT ?? 8080);
 const SUPABASE_URL = process.env.SUPABASE_URL;
@@ -149,7 +149,14 @@ const verifyLimiter = rateLimit({
   legacyHeaders: false,
 });
 
-app.post('/verify', verifyLimiter, async (req, res) => {
+// Once true, only logins Amizone itself confirms are accepted. The two older
+// routes trust what the phone (or mock mode) says, so both are switched off.
+const requireConfirmed: express.RequestHandler = (_req, res, next) => {
+  if (process.env.REQUIRE_CONFIRMED_LOGIN === 'true') return res.status(403).json({ error: 'update_required' });
+  next();
+};
+
+app.post('/verify', requireConfirmed, verifyLimiter, async (req, res) => {
   const { amizone_id, password } = (req.body ?? {}) as { amizone_id?: string; password?: string };
   const token = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
 
@@ -196,7 +203,7 @@ app.post('/verify', verifyLimiter, async (req, res) => {
 // so RLS/ownership hold. Client-attested (server can't re-verify: the Amizone
 // session cookie is HttpOnly — v2 hardening needs a dev build with native cookie
 // access).
-app.post('/verify-webview', verifyLimiter, async (req, res) => {
+app.post('/verify-webview', requireConfirmed, verifyLimiter, async (req, res) => {
   const body = (req.body ?? {}) as {
     amizone_id?: string;
     full_name?: string;
@@ -230,6 +237,50 @@ app.post('/verify-webview', verifyLimiter, async (req, res) => {
   });
   if (linkErr) return res.status(linkErr === 'in_ride' ? 409 : 500).json({ error: linkErr });
 
+  return res.json({ verified: true });
+});
+
+// Student login confirmed by Amizone: the app sends the login cookie from the
+// WebView, we ask Amizone whose it is, and the typed ID must match the answer.
+// TODO(v2): the staff portal is a separate site and has no such check yet.
+app.post('/verify-cookie', verifyLimiter, async (req, res) => {
+  const { amizone_id, cookie } = (req.body ?? {}) as { amizone_id?: unknown; cookie?: unknown };
+  const token = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
+
+  const typedId = typeof amizone_id === 'string' ? amizone_id.trim() : '';
+  if (!/^[A-Za-z0-9._@-]{3,40}$/.test(typedId)) return res.status(400).json({ error: 'invalid_amizone_id' });
+  if (typeof cookie !== 'string' || !/^[\x20-\x7e]{1,8000}$/.test(cookie)) {
+    return res.status(400).json({ error: 'invalid_cookie' });
+  }
+  if (!token) return res.status(401).json({ error: 'missing_session' });
+  const authUserId = await resolveAuthUser(token);
+  if (!authUserId) return res.status(401).json({ error: 'invalid_session' });
+
+  const kept = withoutId(cookie, typedId);
+  const names = (c: string) => c.split(/;\s*/).filter(Boolean).map((x) => x.split('=')[0]);
+  const dropped = names(cookie).filter((n) => !names(kept).includes(n)).length;
+  let login;
+  try {
+    login = await whoseLogin(kept);
+  } catch (e) {
+    console.warn(`verify-cookie: could not ask Amizone (${e instanceof Error ? e.name : 'error'})`);
+    return res.status(502).json({ error: 'amizone_unavailable' });
+  }
+  if (!login.ok) {
+    console.warn(`verify-cookie refused: ${login.reason} ${login.detail ?? ''} cookies=${names(cookie).length} dropped=${dropped}`);
+    return res.status(login.reason === 'rejected' ? 403 : 502).json({ error: `amizone_${login.reason}` });
+  }
+  if (login.amizoneId.toLowerCase() !== typedId.toLowerCase()) return res.status(403).json({ error: 'id_mismatch' });
+
+  const linkErr = await linkProfile(authUserId, {
+    amizone_id: login.amizoneId,
+    full_name: '', // filled in complete-profile
+    role: 'student',
+    batch: null,
+    department: null,
+  });
+  if (linkErr) console.warn(`verify-cookie: ${linkErr}`);
+  if (linkErr) return res.status(linkErr === 'in_ride' ? 409 : 500).json({ error: linkErr });
   return res.json({ verified: true });
 });
 

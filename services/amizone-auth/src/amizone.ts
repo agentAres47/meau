@@ -54,3 +54,61 @@ async function realVerify(_amizoneId: string, _password: string): Promise<Amizon
 export function knownFields<T extends Record<string, string | null>>(fields: T): Partial<T> {
   return Object.fromEntries(Object.entries(fields).filter(([, v]) => v)) as Partial<T>;
 }
+
+export type CookieCheck = { ok: true; amizoneId: string } | { ok: false; reason: 'rejected' | 'blocked' | 'id_not_found'; detail?: string };
+
+// This page's own form carries the logged-in student's ID in a field:
+// <input id="Amizone_Id" value="...">. Opening it only shows the form; nothing is saved.
+const ID_PAGE = '/RegisterForWifi/mac/MacRegistration';
+
+export function idOnPage(html: string): string | null {
+  const ids = new Set<string>();
+  for (const [tag] of html.matchAll(/<input\b[^>]*>/gi)) {
+    if (!/\sid=["']Amizone_Id["']/i.test(tag)) continue;
+    ids.add(tag.match(/\svalue=["']([^"']*)["']/i)?.[1]?.trim() ?? '');
+  }
+  const [id] = ids;
+  return ids.size === 1 && id ? id : null; // two different answers = no answer
+}
+
+// The phone supplies the cookies, so one that simply spells out the ID proves
+// nothing. Drop those: the answer must come from Amizone's own login session.
+export function withoutId(cookie: string, id: string): string {
+  const has = (v: string) => v.toLowerCase().includes(id.toLowerCase());
+  return cookie
+    .split(/;\s*/)
+    .filter((c) => {
+      let plain = c;
+      try {
+        plain = decodeURIComponent(c);
+      } catch {}
+      const value = plain.slice(plain.indexOf('=') + 1);
+      return !has(plain) && !has(Buffer.from(value, 'base64').toString('latin1'));
+    })
+    .join('; ');
+}
+
+// Why no ID was found, in counts only: never an ID, a cookie or page text.
+export function pageShape(html: string): string {
+  const tags = (html.match(/<input\b[^>]*>/gi) ?? []).filter((t) => /Amizone_Id/i.test(t));
+  const filled = tags.filter((t) => /\svalue=["'][^"']+["']/i.test(t)).length;
+  return `size=${html.length} inputs=${(html.match(/<input\b/gi) ?? []).length} idFields=${tags.length} filled=${filled}`;
+}
+
+// Asks Amizone whose login a cookie is. The cookie is used for this one request
+// and dropped: never logged, returned or saved. Throws if Amizone is unreachable.
+export async function whoseLogin(cookie: string, base = 'https://s.amizone.net'): Promise<CookieCheck> {
+  const res = await fetch(new URL(ID_PAGE, base), {
+    // Logged-out visitors are redirected; following it would open the logout page.
+    redirect: 'manual',
+    signal: AbortSignal.timeout(10_000),
+    // Amizone checks the Referer as well as the cookie.
+    headers: { Cookie: cookie, Referer: new URL('/', base).href, 'User-Agent': 'MeAau-login-check' },
+  });
+  const html = await res.text();
+  if (res.headers.get('cf-mitigated') === 'challenge') return { ok: false, reason: 'blocked' };
+  if (res.status >= 500) throw new Error('amizone_unavailable');
+  if (res.status !== 200 || /name=["']_UserName["']/i.test(html)) return { ok: false, reason: 'rejected', detail: `status=${res.status}` };
+  const amizoneId = idOnPage(html);
+  return amizoneId ? { ok: true, amizoneId } : { ok: false, reason: 'id_not_found', detail: pageShape(html) };
+}
