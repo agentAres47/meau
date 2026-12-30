@@ -26,15 +26,21 @@ export type MatchStatus = {
   ride_request_id: string | null;
   request_status: 'searching' | 'matched' | 'cancelled' | 'expired' | null;
   completed_at: string | null;
+  matched_at: string | null;
 };
 
 export async function getMatchStatus(matchId: string): Promise<MatchStatus | null> {
-  const { data, error } = await supabase.rpc('match_status', { p_match_id: matchId });
+  const [{ data, error }, match] = await Promise.all([
+    supabase.rpc('match_status', { p_match_id: matchId }),
+    supabase.from('matches').select('created_at').eq('id', matchId).maybeSingle(),
+  ]);
   // The other person deleted their account, which removes the ride with it.
   if (error?.message.includes('match_not_found')) return null;
   logDbError('match_status', error);
   if (error) throw new Error('Could not load this ride.');
-  return (data?.[0] as MatchStatus) ?? null;
+  if (!data?.[0]) return null;
+  // Only the pickup time needs this, so a failed read isn't worth an error.
+  return { ...data[0], matched_at: match.data?.created_at ?? null } as MatchStatus;
 }
 
 // Disbands THIS match only (other passengers matched to the same driver

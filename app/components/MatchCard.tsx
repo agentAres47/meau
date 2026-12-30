@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { View, Text, Pressable } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { BadgeCheck, Route, Check } from 'lucide-react-native';
@@ -5,7 +6,9 @@ import { colors } from '../theme/tokens';
 import { Card } from './Card';
 import { Badge } from './Badge';
 import { Avatar } from './Avatar';
-import { formatDepart } from '../lib/format';
+import { formatDepart, formatPickup } from '../lib/format';
+import { usePickup } from '../lib/usePickup';
+import { useSearch } from '../store/search';
 import type { Match } from '../lib/passenger';
 
 type Props = {
@@ -25,6 +28,15 @@ type Props = {
 // map showing the thing you're looking at beats N thumbnails competing with
 // it — and it keeps a single MapView on screen instead of one per card.
 export function MatchCard({ match, offer, selected, onToggle, index }: Props) {
+  // Read once: sending the request clears the search while the card is still up.
+  const [stop] = useState(() => useSearch.getState().pickup);
+  const pickupTime = usePickup({
+    route: match.route_polyline,
+    lat: stop?.latitude,
+    lng: stop?.longitude,
+    departAt: match.depart_at,
+  });
+
   return (
     <Animated.View entering={FadeInDown.springify().damping(20).delay(index * 70)}>
       <Pressable
@@ -63,9 +75,14 @@ export function MatchCard({ match, offer, selected, onToggle, index }: Props) {
             <Badge label={`${match.seats_left} seat${match.seats_left > 1 ? 's' : ''}`} tone="muted" />
           </View>
 
-          <Text className="text-muted text-xs">
-            Departs {formatDepart(match.depart_at)} · {match.time_delta_min} min from your time
-          </Text>
+          <View className="gap-1">
+            <Text className={`text-sm font-medium ${pickupTime ? 'text-accent' : 'text-muted'}`}>
+              {pickupTime ? formatPickup(pickupTime) : 'Working out your pickup time…'}
+            </Text>
+            <Text className="text-muted text-xs">
+              Driver leaves: {formatDepart(match.depart_at)} · {match.time_delta_min} min from your time
+            </Text>
+          </View>
 
           {/* Selection affordance — F3 batches the request across every selected
               driver via the sheet's bottom CTA. */}

@@ -144,8 +144,16 @@ export default function MatchChat() {
     });
   }, [matchId, meta?.kind]);
 
+  function confirmEnd() {
+    Alert.alert('End this ride?', 'It ends for everyone in this pool. Do this once the trip is over.', [
+      { text: 'Not yet', style: 'cancel' },
+      { text: 'End ride', onPress: onEndRide },
+    ]);
+  }
+
   async function onEndRide() {
-    if (!matchId) return;
+    // Someone else may have ended it while the popup was open.
+    if (!matchId || ratedRef.current) return;
     setEndBusy(true);
     try {
       await endRide(matchId);
@@ -259,7 +267,7 @@ export default function MatchChat() {
               </Text>
             </View>
             <Pressable
-              onPress={onEndRide}
+              onPress={confirmEnd}
               disabled={endBusy}
               accessibilityRole="button"
               className="active:opacity-70 px-2"
@@ -389,7 +397,7 @@ function RideMatchedCard({ meta }: { meta: ChatMeta }) {
       <Text className="text-text text-sm font-semibold">Ride Matched</Text>
       <Row label="From" value={meta.origin_label} />
       <Row label="To" value={meta.dest_label} />
-      {meta.depart_at ? <Row label="Departure" value={formatDepart(meta.depart_at)} /> : null}
+      {meta.depart_at ? <Row label="Driver leaves" value={formatDepart(meta.depart_at)} /> : null}
       {meta.fare != null ? <Row label="Fare" value={`₹${meta.fare}`} /> : null}
     </View>
   );

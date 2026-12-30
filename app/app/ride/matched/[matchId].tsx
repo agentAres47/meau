@@ -11,8 +11,9 @@ import { MatchHero, useMatchMoment } from '../../../components/MatchHero';
 import { MapPreview } from '../../../components/MapPreview';
 import { getMatchStatus, cancelMatch, endRide, subscribeMatch, getMatchOfferedPrice, type MatchStatus } from '../../../lib/match';
 import { subscribeRequest } from '../../../lib/passenger';
-import { decodeRoute, openNavigationTo, getEta, type Eta } from '../../../lib/maps';
-import { formatDepart, formatEta } from '../../../lib/format';
+import { decodeRoute, openNavigationTo } from '../../../lib/maps';
+import { formatDepart, formatPickup } from '../../../lib/format';
+import { usePickup } from '../../../lib/usePickup';
 import { useSession } from '../../../store/session';
 import { ensureNotificationPermission } from '../../../lib/notifications';
 import { matchHaptic } from '../../../lib/haptics';
@@ -72,21 +73,13 @@ export default function MatchedRide() {
     };
   }, [matchId]);
 
-  // F1 — driver-origin (route start) → pickup ETA, computed once when the match
-  // loads. Static in MVP (no live location), so no refresh affordance.
-  const [eta, setEta] = useState<Eta | null>(null);
-  useEffect(() => {
-    if (!status?.route_polyline || status.pickup_lat == null || status.pickup_lng == null) return;
-    const origin = decodeRoute(status.route_polyline)[0];
-    if (!origin) return;
-    let alive = true;
-    getEta(origin, { latitude: status.pickup_lat, longitude: status.pickup_lng }).then((e) => {
-      if (alive) setEta(e);
-    });
-    return () => {
-      alive = false;
-    };
-  }, [status?.route_polyline, status?.pickup_lat, status?.pickup_lng]);
+  const pickupTime = usePickup({
+    route: status?.route_polyline,
+    lat: status?.pickup_lat,
+    lng: status?.pickup_lng,
+    departAt: status?.depart_at,
+    agreedAt: status?.matched_at ?? status?.depart_at,
+  });
 
   useEffect(() => {
     load();
@@ -133,8 +126,26 @@ export default function MatchedRide() {
     }
   }, [status]);
 
+  function confirmEnd() {
+    const who = status?.other_name || 'the other person';
+    Alert.alert('End this ride?', `It ends for you and ${who}. Do this once the trip is over.`, [
+      { text: 'Not yet', style: 'cancel' },
+      { text: 'End ride', onPress: onEndRide },
+    ]);
+  }
+
+  function confirmCancel() {
+    const who = status?.other_name || 'The other person';
+    Alert.alert('Cancel this ride?', `${who} will be told you cancelled.`, [
+      { text: 'Keep ride', style: 'cancel' },
+      { text: 'Cancel ride', style: 'destructive', onPress: onCancel },
+    ]);
+  }
+
+  // Both can run after the other side already ended or cancelled the ride while
+  // the "Are you sure?" popup was open; then there is nothing left to do.
   async function onEndRide() {
-    if (!matchId || !status) return;
+    if (!matchId || !status || ratedRef.current || leftRef.current) return;
     setEndBusy(true);
     setError(null);
     try {
@@ -149,7 +160,7 @@ export default function MatchedRide() {
   }
 
   async function onCancel() {
-    if (!matchId || !status) return;
+    if (!matchId || !status || ratedRef.current || leftRef.current) return;
     setBusy(true);
     setError(null);
     // Our own cancel also arrives over Realtime; without this the person who
@@ -245,12 +256,9 @@ export default function MatchedRide() {
           style={[styles.sheet, { paddingBottom: SHEET_BLEED + insets.bottom + 16 }, moment.cardStyle]}
           className="grow mt-5 px-6 pt-5 gap-4"
         >
-          {/* F1 ETA — the same driver-origin→pickup estimate, phrased per side. */}
-          {eta ? (
-            <Text className="text-accent text-sm font-medium text-center">
-              {status.my_role === 'driver'
-                ? `Pickup in ${formatEta(eta.seconds, eta.meters)}`
-                : `${status.other_name || 'Your driver'} is ${formatEta(eta.seconds)} away`}
+          {pickupTime ? (
+            <Text className="text-accent text-base font-semibold text-center">
+              {formatPickup(pickupTime, status.my_role === 'driver')}
             </Text>
           ) : null}
 
@@ -280,7 +288,11 @@ export default function MatchedRide() {
               {status.drop_label ?? status.dest_label}
             </Text>
             <View className="flex-row justify-between mt-2">
-              <Text className="text-muted text-xs">{status.depart_at ? formatDepart(status.depart_at) : ''}</Text>
+              <Text className="text-muted text-xs">
+                {status.depart_at
+                  ? `${status.my_role === 'driver' ? 'You leave' : 'Driver leaves'}: ${formatDepart(status.depart_at)}`
+                  : ''}
+              </Text>
               <Text className="text-text text-sm font-semibold tabular-nums">₹{fare ?? status.price_per_seat}</Text>
             </View>
           </View>
@@ -300,10 +312,10 @@ export default function MatchedRide() {
               (ponytail: no auto-complete timeout yet). */}
           <View className="flex-row gap-3">
             <View className="flex-1">
-              <Button label="End ride" variant="secondary" loading={endBusy} onPress={onEndRide} />
+              <Button label="End ride" variant="secondary" loading={endBusy} onPress={confirmEnd} />
             </View>
             <View className="flex-1">
-              <Button label="Cancel ride" variant="secondary" loading={busy} onPress={onCancel} />
+              <Button label="Cancel ride" variant="secondary" loading={busy} onPress={confirmCancel} />
             </View>
           </View>
         </Animated.View>
