@@ -1,21 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, ScrollView, ActivityIndicator } from 'react-native';
+import { View, Text, ScrollView, ActivityIndicator, StyleSheet } from 'react-native';
 import { Alert } from '../../../components/AppAlert';
-import Animated, { useSharedValue, useAnimatedStyle, withSpring } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Screen } from '../../../components/Screen';
-import { ShieldCheck } from 'lucide-react-native';
-import { colors, motion } from '../../../theme/tokens';
-import { Avatar } from '../../../components/Avatar';
-import { Badge } from '../../../components/Badge';
+import { colors, radius } from '../../../theme/tokens';
 import { Button } from '../../../components/Button';
-import { Card } from '../../../components/Card';
+import { MatchHero, useMatchMoment } from '../../../components/MatchHero';
 import { MapPreview } from '../../../components/MapPreview';
 import { getMatchStatus, cancelMatch, endRide, subscribeMatch, getMatchOfferedPrice, type MatchStatus } from '../../../lib/match';
 import { subscribeRequest } from '../../../lib/passenger';
 import { decodeRoute, openNavigationTo, getEta, type Eta } from '../../../lib/maps';
 import { formatDepart, formatEta } from '../../../lib/format';
-import { useReducedMotion } from '../../../lib/reducedMotion';
 import { useSession } from '../../../store/session';
 import { ensureNotificationPermission } from '../../../lib/notifications';
 import { matchHaptic } from '../../../lib/haptics';
@@ -26,7 +23,7 @@ import { matchHaptic } from '../../../lib/haptics';
 // passengers matched to the same driver token, if any, are unaffected) and
 // gives the driver's seat back (cancel_match RPC).
 export default function MatchedRide() {
-  const { matchId } = useLocalSearchParams<{ matchId: string }>();
+  const { matchId, fresh } = useLocalSearchParams<{ matchId: string; fresh?: string }>();
   const profileId = useSession((s) => s.profile?.id);
   const [status, setStatus] = useState<MatchStatus | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);
@@ -43,19 +40,11 @@ export default function MatchedRide() {
   // #7: the ride/matched screen no longer suppresses this match's pushes — only
   // the chat screen does. So a new message buzzes while you're on the ride view.
 
-  // Signature match-moment entrance (11-UI-DESIGN.md) — a quiet spring/fade
-  // on the "you matched" block, once, on mount. Everything else on this
-  // screen stays still; this is the one deliberate beat. Uses the shared
-  // no-overshoot spring so it reads as premium, not playful.
-  const reducedMotion = useReducedMotion();
-  const entrance = useSharedValue(0);
-  useEffect(() => {
-    entrance.value = reducedMotion ? 1 : withSpring(1, motion.spring);
-  }, [reducedMotion, entrance]);
-  const entranceStyle = useAnimatedStyle(() => ({
-    opacity: entrance.value,
-    transform: [{ scale: 0.85 + entrance.value * 0.15 }],
-  }));
+  // Signature match moment (11-UI-DESIGN.md): the waiting cat becomes the other
+  // person, then the ride card slides up. Only when arriving straight from a
+  // match (`fresh`); opening the ride later goes straight to it.
+  const insets = useSafeAreaInsets();
+  const moment = useMatchMoment(fresh === '1', status?.request_status === 'matched');
 
   const load = useCallback(async () => {
     if (!matchId) return;
@@ -176,7 +165,28 @@ export default function MatchedRide() {
     }
   }
 
+  const hero = (
+    <MatchHero
+      moment={moment}
+      name={status ? status.other_name || (status.other_role === 'driver' ? 'Your driver' : 'Your passenger') : ''}
+      photo={status?.other_photo}
+      role={status?.other_role ?? ''}
+    />
+  );
+
   if (status === undefined && !loadFailed) {
+    // Fresh match, details still loading: hold on "You matched", never an empty
+    // card. Same tree as the full screen below, so nothing remounts.
+    if (moment.playing) {
+      return (
+        <Screen edges={['top']}>
+          <ScrollView contentContainerClassName="grow pt-7" scrollEnabled={false}>
+            {hero}
+            {null}
+          </ScrollView>
+        </Screen>
+      );
+    }
     return (
       <Screen className="items-center justify-center" edges={['top']}>
         <ActivityIndicator color={colors.accent} />
@@ -228,69 +238,90 @@ export default function MatchedRide() {
       : undefined;
 
   return (
-    <Screen edges={['top', 'bottom']}>
-      <ScrollView contentContainerClassName="px-6 pt-4 pb-6 gap-4">
-        <Animated.View style={entranceStyle} className="items-center gap-2">
-          <Badge label="MATCHED" tone="success" />
-          <Avatar name={status.other_name || 'Rider'} uri={status.other_photo} size={64} />
-          <View className="flex-row items-center gap-1.5">
-            <Text className="text-text text-lg font-bold">
-              {status.other_name || (status.other_role === 'driver' ? 'Your driver' : 'Your passenger')}
+    <Screen edges={['top']}>
+      <ScrollView contentContainerClassName="grow pt-7" scrollEnabled={!moment.playing}>
+        {hero}
+        <Animated.View
+          style={[styles.sheet, { paddingBottom: SHEET_BLEED + insets.bottom + 16 }, moment.cardStyle]}
+          className="grow mt-5 px-6 pt-5 gap-4"
+        >
+          {/* F1 ETA — the same driver-origin→pickup estimate, phrased per side. */}
+          {eta ? (
+            <Text className="text-accent text-sm font-medium text-center">
+              {status.my_role === 'driver'
+                ? `Pickup in ${formatEta(eta.seconds, eta.meters)}`
+                : `${status.other_name || 'Your driver'} is ${formatEta(eta.seconds)} away`}
             </Text>
-            <ShieldCheck color={colors.success} size={16} />
+          ) : null}
+
+          {/* The map waits for the card to land: starting a native map mid-slide
+              is what drops frames on Android. The box holds its place. */}
+          {region ? (
+            <View className="bg-surface2 rounded-2xl overflow-hidden" style={{ height: 160 }}>
+              {moment.playing ? null : (
+                <MapPreview
+                  region={region}
+                  path={path}
+                  markers={[pickup, drop].filter(Boolean) as { latitude: number; longitude: number }[]}
+                  height={160}
+                />
+              )}
+            </View>
+          ) : null}
+
+          {/* Plain fill, not Card: its live blur would redraw on every frame of
+              the slide. */}
+          <View className="bg-surface2 rounded-2xl p-4 gap-1">
+            <Text className="text-text text-sm" numberOfLines={1}>
+              {status.pickup_label ?? status.origin_label}
+            </Text>
+            <Text className="text-muted text-xs">to</Text>
+            <Text className="text-text text-sm" numberOfLines={1}>
+              {status.drop_label ?? status.dest_label}
+            </Text>
+            <View className="flex-row justify-between mt-2">
+              <Text className="text-muted text-xs">{status.depart_at ? formatDepart(status.depart_at) : ''}</Text>
+              <Text className="text-text text-sm font-semibold tabular-nums">₹{fare ?? status.price_per_seat}</Text>
+            </View>
           </View>
-          <Text className="text-muted text-xs capitalize">{status.other_role}</Text>
+
+          {error ? <Text className="text-danger text-sm text-center">{error}</Text> : null}
+
+          {/* Driver one-tap navigation to the passenger's pickup (Phase A). */}
+          {status.my_role === 'driver' && status.pickup_lat != null && status.pickup_lng != null ? (
+            <Button
+              label="Navigate to pickup"
+              onPress={() => openNavigationTo(status.pickup_lat!, status.pickup_lng!)}
+            />
+          ) : null}
+
+          <Button label="Message" onPress={() => router.push(`/match/${matchId}`)} />
+          {/* F8: either participant can mark the ride done. Manual only for now
+              (ponytail: no auto-complete timeout yet). */}
+          <View className="flex-row gap-3">
+            <View className="flex-1">
+              <Button label="End ride" variant="secondary" loading={endBusy} onPress={onEndRide} />
+            </View>
+            <View className="flex-1">
+              <Button label="Cancel ride" variant="secondary" loading={busy} onPress={onCancel} />
+            </View>
+          </View>
         </Animated.View>
-
-        {/* F1 ETA — the same driver-origin→pickup estimate, phrased per side. */}
-        {eta ? (
-          <Text className="text-accent text-sm font-medium text-center">
-            {status.my_role === 'driver'
-              ? `Pickup in ${formatEta(eta.seconds, eta.meters)}`
-              : `${status.other_name || 'Your driver'} is ${formatEta(eta.seconds)} away`}
-          </Text>
-        ) : null}
-
-        {region ? (
-          <MapPreview
-            region={region}
-            path={path}
-            markers={[pickup, drop].filter(Boolean) as { latitude: number; longitude: number }[]}
-            height={160}
-          />
-        ) : null}
-
-        <Card className="gap-1">
-          <Text className="text-text text-sm" numberOfLines={1}>
-            {status.pickup_label ?? status.origin_label}
-          </Text>
-          <Text className="text-muted text-xs">to</Text>
-          <Text className="text-text text-sm" numberOfLines={1}>
-            {status.drop_label ?? status.dest_label}
-          </Text>
-          <View className="flex-row justify-between mt-2">
-            <Text className="text-muted text-xs">{status.depart_at ? formatDepart(status.depart_at) : ''}</Text>
-            <Text className="text-text text-sm font-semibold tabular-nums">₹{fare ?? status.price_per_seat}</Text>
-          </View>
-        </Card>
-
-        {error ? <Text className="text-danger text-sm text-center">{error}</Text> : null}
-
-        {/* Driver one-tap navigation to the passenger's pickup (Phase A). */}
-        {status.my_role === 'driver' && status.pickup_lat != null && status.pickup_lng != null ? (
-          <Button
-            label="Navigate to pickup"
-            onPress={() => openNavigationTo(status.pickup_lat!, status.pickup_lng!)}
-          />
-        ) : null}
-
-        {/* F8: either participant can mark the ride done -> both get the
-            sentiment-first feedback flow. Manual only for now (ponytail: no
-            auto-complete timeout yet). */}
-        <Button label="End ride" loading={endBusy} onPress={onEndRide} />
-        <Button label="Message" onPress={() => router.push(`/match/${matchId}`)} />
-        <Button label="Cancel ride" variant="secondary" loading={busy} onPress={onCancel} />
       </ScrollView>
     </Screen>
   );
 }
+
+// Extra card below the screen edge, so the spring's overshoot never shows a gap.
+const SHEET_BLEED = 80;
+
+const styles = StyleSheet.create({
+  sheet: {
+    marginBottom: -SHEET_BLEED,
+    backgroundColor: colors.surface,
+    borderTopLeftRadius: radius.xxl,
+    borderTopRightRadius: radius.xxl,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.glassBorder,
+  },
+});

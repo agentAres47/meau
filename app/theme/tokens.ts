@@ -84,6 +84,15 @@ export const motion = {
   slow: 300,
   spring: { damping: 30, stiffness: 220, mass: 1 },
   pressScale: 0.97,
+  // The match moment only (picked by feel: bounce 45%, 0.40s, 1.0s pause).
+  // Too lively for everyday UI, which stays on `spring`. The ride card gets
+  // half the bounce so it never covers the driver's name.
+  match: {
+    spring: { mass: 1, stiffness: 247, damping: 17.3 },
+    cardSpring: { mass: 1, stiffness: 247, damping: 24.4 },
+    tickSpring: { mass: 1, stiffness: 504, damping: 24.7 },
+    hold: 1000,
+  },
 } as const;
 
 // Superseded by components/DarkGlass.tsx (a real translucent fill + sheen

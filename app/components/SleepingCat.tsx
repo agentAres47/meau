@@ -10,13 +10,15 @@ import { useReducedMotion } from '../lib/reducedMotion';
 //   - ONE gentle entrance (fade + settle), then still. No loops, no sequences.
 //   - Only in loading / searching / empty states. Never during navigation or a
 //     live ride. Never blocks UI. Muted + premium, never childish.
-export function SleepingCat({ size = 76 }: { size?: number }) {
+// `still` skips the entrance, for picking up a cat that is already on screen.
+export function SleepingCat({ size = 76, still = false }: { size?: number; still?: boolean }) {
   const reduced = useReducedMotion();
-  const v = useSharedValue(0);
+  const v = useSharedValue(still ? 1 : 0);
 
   useEffect(() => {
+    if (still) return;
     v.value = reduced ? 1 : withSpring(1, motion.spring);
-  }, [reduced, v]);
+  }, [reduced, still, v]);
 
   const style = useAnimatedStyle(() => ({
     opacity: v.value,
