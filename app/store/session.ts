@@ -3,6 +3,7 @@ import type { Session } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
 import { logDbError } from '../lib/dbError';
 import { unregisterPushToken } from '../lib/notifications';
+import { SERVER_DOWN } from '../lib/amizone';
 
 export type Profile = {
   id: string;
@@ -59,6 +60,7 @@ type SessionState = {
   subscribe: () => () => void;
   refreshProfile: () => Promise<void>;
   ensureSession: () => Promise<string>;
+  signOutIfReplaced: () => Promise<boolean>;
   signOut: () => Promise<void>;
 };
 
@@ -132,9 +134,27 @@ export const useSession = create<SessionState>((set, get) => ({
     const { data } = await supabase.auth.getSession();
     if (data.session) return data.session.access_token;
     const { data: signIn, error } = await supabase.auth.signInAnonymously();
-    if (error || !signIn.session) throw new Error('Could not start a session.');
+    if (error || !signIn.session) throw new Error(SERVER_DOWN);
     set({ session: signIn.session });
     return signIn.session.access_token;
+  },
+
+  // One phone per account: logging in elsewhere takes the profile away from this
+  // session. Only acts when Supabase confirms the session itself is fine, so a
+  // network problem can never log anyone out. True = this phone was logged out.
+  signOutIfReplaced: async () => {
+    const { session, profile } = get();
+    if (!session || !profile) return false;
+    const gone = async () => {
+      const res = await fetchProfile(session.user.id);
+      return res.ok && !res.profile;
+    };
+    if (!(await gone())) return false;
+    const { data, error } = await supabase.auth.getUser();
+    if (error || data.user?.id !== session.user.id || !(await gone())) return false;
+    if (get().session?.user.id !== session.user.id) return false; // logged out meanwhile
+    await get().signOut();
+    return true;
   },
 
   signOut: async () => {

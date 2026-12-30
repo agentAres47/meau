@@ -10,9 +10,10 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { colors } from '../theme/tokens';
 import { motion } from '../theme/tokens';
-import { AlertHost } from '../components/AppAlert';
+import { Alert, AlertHost } from '../components/AppAlert';
 import { useSession } from '../store/session';
 import { useDriverLive } from '../store/driverLive';
+import { supabase } from '../lib/supabase';
 import { getMyActiveToken } from '../lib/rides';
 import { getLastHomeTabHref } from '../lib/homeTab';
 import {
@@ -164,6 +165,44 @@ export default function RootLayout() {
       alive = false;
     };
   }, [status, profileId, navReady, driverChecking, driverLive, activeGroup, activeScreen, router]);
+
+  // One phone per account: notice when another phone has taken over.
+  // The auth server signals it at once; the 30 s check is for a missed signal.
+  const signOutIfReplaced = useSession((s) => s.signOutIfReplaced);
+  const authUserId = useSession((s) => s.session?.user.id);
+  useEffect(() => {
+    if (!profileId || !authUserId) return;
+    let busy = false;
+    const check = async () => {
+      if (busy || AppState.currentState !== 'active') return;
+      busy = true;
+      try {
+        if (await signOutIfReplaced()) {
+          Alert.alert(
+            "You're logged out on this phone",
+            'Your account was logged in on another phone. MeAau works on one phone at a time.'
+          );
+        }
+      } catch {
+        // checked again shortly
+      } finally {
+        busy = false;
+      }
+    };
+    const timer = setInterval(check, 30000);
+    const signal = supabase
+      .channel(`account:${authUserId}`)
+      .on('broadcast', { event: 'moved' }, () => void check())
+      .subscribe();
+    const appState = AppState.addEventListener('change', (next) => {
+      if (next === 'active') void check();
+    });
+    return () => {
+      clearInterval(timer);
+      supabase.removeChannel(signal);
+      appState.remove();
+    };
+  }, [profileId, authUserId, signOutIfReplaced]);
 
   // #4: ask for notification permission as soon as a verified profile exists
   // (i.e. right after first login), not only at a later contextual moment — one

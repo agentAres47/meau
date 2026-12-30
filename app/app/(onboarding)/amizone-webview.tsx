@@ -7,7 +7,7 @@ import { ChevronLeft, ShieldCheck } from 'lucide-react-native';
 import { colors } from '../../theme/tokens';
 import { Button } from '../../components/Button';
 import { useSession } from '../../store/session';
-import { verifyWebview } from '../../lib/amizone';
+import { finishLogin, IN_RIDE, SERVER_DOWN, verifyStudent, verifyWebview } from '../../lib/amizone';
 
 // Amity runs two SEPARATE Amizone portals, with different login markup:
 //   student — s.amizone.net,  <form id="loginform">, input name="_UserName",
@@ -105,14 +105,15 @@ export default function AmizoneWebview() {
   async function completeVerification() {
     if (done.current) return;
     if (!idRef.current) {
-      hardFail("Couldn't read your Amizone ID. Tap Try again.");
+      hardFail("We couldn't read your Amizone ID. Please log in again.");
       return;
     }
     done.current = true;
     setWorking(true);
     try {
       const token = await ensureSession();
-      await verifyWebview({ token, profile: { amizone_id: idRef.current } });
+      if (portalKey === 'student') await verifyStudent({ token, amizoneId: idRef.current });
+      else await verifyWebview({ token, profile: { amizone_id: idRef.current } });
       await refreshProfile();
       router.replace('/(onboarding)/complete-profile');
     } catch (e) {
@@ -120,8 +121,42 @@ export default function AmizoneWebview() {
     }
   }
 
-  // A recoverable dead-end (network/timeout/no id): show an error with a retry
-  // that reloads Amizone fresh.
+  // The account is in a ride on another phone. `force` = "Use this phone instead".
+  // A tap on that overrules a check already on its way.
+  const finishing = useRef<{ force: boolean } | null>(null);
+  async function finishWaiting(force: boolean) {
+    if (finishing.current && (!force || finishing.current.force)) return;
+    const attempt = { force };
+    finishing.current = attempt;
+    if (force) setWorking(true);
+    const enter = () => router.replace('/(onboarding)/complete-profile');
+    try {
+      await finishLogin(await ensureSession(), force);
+      await refreshProfile();
+      enter();
+    } catch (e) {
+      if (finishing.current !== attempt) return;
+      // The login may have gone through with only the answer lost on the way.
+      await refreshProfile().catch(() => {});
+      if (useSession.getState().profile) return enter();
+      const message = e instanceof Error ? e.message : SERVER_DOWN;
+      // A dropped connection while waiting is fine: we simply ask again.
+      if (message !== IN_RIDE && (force || message !== SERVER_DOWN)) hardFail(message);
+      else setWorking(false);
+    } finally {
+      if (finishing.current === attempt) finishing.current = null;
+    }
+  }
+
+  const waiting = error === IN_RIDE;
+  useEffect(() => {
+    if (!waiting) return;
+    const t = setInterval(() => void finishWaiting(false), 15000);
+    return () => clearInterval(t);
+  }, [waiting]);
+
+  // A recoverable dead-end (network/timeout/no id): swap Amizone for our own
+  // page. The WebView unmounts, so a retry starts from a clean login.
   function hardFail(message: string) {
     done.current = false;
     submitted.current = false;
@@ -131,19 +166,20 @@ export default function AmizoneWebview() {
   }
 
   function retry() {
-    setError(null);
-    done.current = false;
-    submitted.current = false;
-    loginPageSeen.current = false;
     idRef.current = '';
-    webRef.current?.injectJavaScript(`window.location.href='${amizoneUrl}';true;`);
+    setError(null);
+  }
+
+  // Amizone itself didn't load. Ignored once we're already confirming a login.
+  function pageFailed() {
+    if (!done.current) hardFail(SERVER_DOWN);
   }
 
   // Watchdog: the loader must never spin forever.
   useEffect(() => {
     if (!working) return;
     const t = setTimeout(() => {
-      hardFail('That took too long. Check your connection and try again.');
+      hardFail(SERVER_DOWN);
     }, 30000);
     return () => clearTimeout(t);
   }, [working]);
@@ -168,7 +204,7 @@ export default function AmizoneWebview() {
         // portal's markup — treat that as a scrape failure, never as success,
         // or we'd verify someone who never logged in.
         if (!loginPageSeen.current) {
-          hardFail("Couldn't load the Amizone login page. Tap Try again.");
+          hardFail(SERVER_DOWN);
           return;
         }
         completeVerification();
@@ -207,40 +243,69 @@ export default function AmizoneWebview() {
         </View>
       ) : null}
 
-      <WebView<object>
-        ref={webRef}
-        source={{ uri: amizoneUrl }}
-        originWhitelist={ORIGIN_WHITELIST}
-        onMessage={onMessage}
-        onLoadStart={(e) => {
-          const url = e.nativeEvent.url ?? '';
-          // A main-frame navigation after the login page = the login submit.
-          if (loginPageSeen.current && !submitted.current && url.toLowerCase().includes('amizone.net')) {
-            submitted.current = true;
-            setWorking(true); // hide the page behind our loader
-          }
-        }}
-        onLoadEnd={() => webRef.current?.injectJavaScript(hookJs(userSelector))}
-        // Fresh session every time — no remembered Amizone login, so the password
-        // is always actually verified and the id capture always runs.
-        incognito
-        javaScriptEnabled
-        domStorageEnabled
-        thirdPartyCookiesEnabled
-        style={{ flex: 1, backgroundColor: colors.bg }}
-      />
+      {waiting ? (
+        <View className="flex-1 items-center justify-center px-8 pb-16">
+          <Text className="mb-4" style={{ fontSize: 64, lineHeight: 80 }} accessible={false}>🚗</Text>
+          <Text className="text-text text-xl font-semibold text-center" accessibilityRole="header">
+            You're in a ride on another phone
+          </Text>
+          <Text className="text-muted text-base text-center mt-2 mb-8" accessibilityLiveRegion="polite">
+            Keep this page open. When that ride ends, you'll be logged in here and logged out there.
+          </Text>
+          <ActivityIndicator color={colors.accent} />
+          <Text className="text-muted text-sm text-center mt-8 mb-3">Don't have the other phone?</Text>
+          <Button
+            label="Use this phone instead"
+            variant="secondary"
+            onPress={() => void finishWaiting(true)}
+            className="self-stretch"
+          />
+        </View>
+      ) : error ? (
+        <View className="flex-1 items-center justify-center px-8 pb-16">
+          <Text className="mb-4" style={{ fontSize: 64, lineHeight: 80 }} accessible={false}>😔</Text>
+          <Text className="text-text text-xl font-semibold text-center" accessibilityRole="header">
+            {error === SERVER_DOWN ? 'Maybe the servers are down' : "Couldn't log you in"}
+          </Text>
+          <Text className="text-muted text-base text-center mt-2 mb-8" accessibilityLiveRegion="polite">
+            {error}
+          </Text>
+          <Button label="Try again" onPress={retry} className="self-stretch" />
+        </View>
+      ) : (
+        <WebView<object>
+          ref={webRef}
+          source={{ uri: amizoneUrl }}
+          originWhitelist={ORIGIN_WHITELIST}
+          onMessage={onMessage}
+          onLoadStart={(e) => {
+            const url = e.nativeEvent.url ?? '';
+            // A main-frame navigation after the login page = the login submit.
+            if (loginPageSeen.current && !submitted.current && url.toLowerCase().includes('amizone.net')) {
+              submitted.current = true;
+              setWorking(true); // hide the page behind our loader
+            }
+          }}
+          onError={pageFailed}
+          onHttpError={(e) => {
+            // Only 5xx: Amizone's human check answers with a 403 on purpose.
+            if (e.nativeEvent.statusCode >= 500) pageFailed();
+          }}
+          onLoadEnd={() => webRef.current?.injectJavaScript(hookJs(userSelector))}
+          // Fresh session every time — no remembered Amizone login, so the password
+          // is always actually verified and the id capture always runs.
+          incognito
+          javaScriptEnabled
+          domStorageEnabled
+          thirdPartyCookiesEnabled
+          style={{ flex: 1, backgroundColor: colors.bg }}
+        />
+      )}
 
       {working ? (
         <View className="absolute inset-0 bg-bg items-center justify-center">
           <ActivityIndicator color={colors.accent} />
           <Text className="text-muted text-sm mt-3">Signing you in…</Text>
-        </View>
-      ) : null}
-
-      {error ? (
-        <View className="absolute bottom-0 left-0 right-0 bg-surface border-t border-surface2 p-4">
-          <Text className="text-danger text-sm mb-3">{error}</Text>
-          <Button label="Try again" variant="secondary" onPress={retry} />
         </View>
       ) : null}
     </Screen>
