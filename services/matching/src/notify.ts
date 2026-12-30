@@ -19,8 +19,13 @@ type OutboxRow = {
 
 type ExpoTicket = { status: 'ok' | 'error'; details?: { error?: string } };
 
-// Start the periodic drainer. `draining` guards against overlap WITHIN this
-// single process (Railway runs one instance). Marks rows sent only after a
+// Every notification is written together with a change to one of these tables, all
+// already in the supabase_realtime publication.
+const SOURCES = ['messages', 'request_targets', 'ride_requests', 'matches', 'auto_pool_sessions'];
+
+// Send as soon as something happens (Realtime), and check every `intervalMs` in
+// case an event was missed. `draining` guards against overlap WITHIN this single
+// process; a wake-up during a drain runs one more afterwards. Marks rows sent only after a
 // non-throwing send cycle so a transient Expo/network outage retries next tick
 // rather than silently dropping pushes.
 // ponytail: single-instance assumption. If the matching service is ever scaled
@@ -28,17 +33,32 @@ type ExpoTicket = { status: 'ok' | 'error'; details?: { error?: string } };
 // claims rows via SELECT ... FOR UPDATE SKIP LOCKED.
 export function startNotificationDrainer(admin: SupabaseClient, intervalMs = 3000): void {
   let draining = false;
-  setInterval(async () => {
+  let again = false;
+  const drain = async () => {
+    again = true;
     if (draining) return;
     draining = true;
-    try {
-      await drainOnce(admin);
-    } catch (e) {
-      console.error('notification drain failed:', errDetail(e));
-    } finally {
-      draining = false;
+    while (again) {
+      again = false;
+      try {
+        await drainOnce(admin);
+      } catch (e) {
+        console.error('notification drain failed:', errDetail(e));
+      }
     }
-  }, intervalMs);
+    draining = false;
+  };
+  setInterval(() => void drain(), intervalMs);
+
+  try {
+    const wake = admin.channel('notify');
+    for (const table of SOURCES) {
+      wake.on('postgres_changes', { event: '*', schema: 'public', table }, () => void drain());
+    }
+    wake.subscribe((status) => console.log('notification wake-up:', status));
+  } catch (e) {
+    console.error('notification wake-up unavailable, checking on a timer only:', errDetail(e));
+  }
 }
 
 async function drainOnce(admin: SupabaseClient): Promise<void> {
@@ -78,6 +98,7 @@ async function drainOnce(admin: SupabaseClient): Promise<void> {
       body: r.body,
       data: r.data,
       channelId: 'default',
+      priority: 'high', // or Android may hold it back while the phone sleeps
     }))
   );
 
@@ -104,9 +125,10 @@ async function drainOnce(admin: SupabaseClient): Promise<void> {
       (json.data ?? []).forEach((ticket, idx) => {
         // A token that Expo reports as unregistered is dead — prune it so we
         // stop paying to send to it (F7 edge case).
-        if (ticket.status === 'error' && ticket.details?.error === 'DeviceNotRegistered') {
-          invalidTokens.push(chunk[idx].to);
-        }
+        if (ticket.status !== 'error') return;
+        if (ticket.details?.error === 'DeviceNotRegistered') invalidTokens.push(chunk[idx].to);
+        // e.g. InvalidCredentials: the Google key is missing on Expo.
+        else console.error('expo refused a push:', ticket.details?.error ?? 'unknown');
       });
     } catch (e) {
       hardFailure = true;
