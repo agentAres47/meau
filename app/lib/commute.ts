@@ -3,7 +3,7 @@ import type { Place } from './maps';
 
 // F4 — Daily Commute routines. A routine is a description of a trip the driver
 // makes regularly; the server (publish_due_commutes, migration 0031) turns it
-// into a real ride_tokens row shortly before each matching departure. Nothing
+// into a real ride_tokens row for today and tomorrow (0040). Nothing
 // here publishes anything itself — that would put the schedule at the mercy of
 // the app being open.
 
@@ -43,7 +43,7 @@ export async function createRoutine(params: {
   dest: Place;
   routePolyline: string;
   daysOfWeek: number[];
-  // 'HH:MM' local wall-clock — resolved against Asia/Kolkata server-side.
+  // 'HH:MM' in India time, from toIndiaTime().
   departTime: string;
   seats: number;
   pricePerSeat: number;
@@ -88,10 +88,20 @@ export function describeDays(days: number[]): string {
   return set.map((d) => DAY_NAMES[d]).join(', ');
 }
 
+// Routines are stored in India time, but every other time in the app is shown in
+// the phone's own, so convert both ways. India has no clock changes.
+// ponytail: the days aren't shifted, so a phone set to another country's time can
+// be a day out near midnight.
+const INDIA_OFFSET_MIN = 330;
+
+export function toIndiaTime(d: Date): string {
+  return new Date(d.getTime() + INDIA_OFFSET_MIN * 60_000).toISOString().slice(11, 16);
+}
+
 // '09:00:00' -> '9:00 am'
 export function describeTime(hhmmss: string): string {
   const [h, m] = hhmmss.split(':').map(Number);
   const d = new Date();
-  d.setHours(h, m, 0, 0);
+  d.setUTCHours(h, m - INDIA_OFFSET_MIN, 0, 0);
   return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }

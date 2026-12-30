@@ -14,7 +14,7 @@ import { Alert, AlertHost } from '../components/AppAlert';
 import { useSession } from '../store/session';
 import { useDriverLive } from '../store/driverLive';
 import { supabase } from '../lib/supabase';
-import { getMyActiveToken } from '../lib/rides';
+import { getMyActiveToken, locksDriver } from '../lib/rides';
 import { getLastHomeTabHref } from '../lib/homeTab';
 import {
   ensureNotificationPermission,
@@ -116,7 +116,7 @@ export default function RootLayout() {
       getMyActiveToken(profileId)
         .then((token) => {
           if (!alive || thisRequest !== request) return;
-          setDriverLive(!!token);
+          setDriverLive(locksDriver(token));
           setDriverChecking(false);
         })
         .catch(() => {

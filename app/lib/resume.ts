@@ -1,4 +1,4 @@
-import { getMyActiveToken } from './rides';
+import { getMyActiveToken, locksDriver } from './rides';
 import { resumeHref as autopoolResumeHref } from './autopool';
 
 // Where a cold start should land a signed-in user.
@@ -16,7 +16,7 @@ export async function resolveResumeHref(profileId: string): Promise<string | nul
   if (pool) return pool;
 
   const token = await getMyActiveToken(profileId);
-  if (token) return '/(tabs)/driver';
+  if (locksDriver(token)) return '/(tabs)/driver';
 
   return null;
 }

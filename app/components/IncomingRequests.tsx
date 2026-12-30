@@ -1,23 +1,38 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { View, Text, Pressable } from 'react-native';
+import Animated, { FadeIn } from 'react-native-reanimated';
 import { router } from 'expo-router';
-import { colors } from '../theme/tokens';
-import { ArrowRight } from 'lucide-react-native';
+import { colors, motion } from '../theme/tokens';
+import { ChevronDown, ChevronUp } from 'lucide-react-native';
 import { Card } from './Card';
 import { Button } from './Button';
 import { Avatar } from './Avatar';
 import {
   getIncoming,
+  getIncomingDetail,
   subscribeDriverTargets,
   acceptRequest,
   declineTarget,
   type Incoming,
+  type IncomingDetail,
 } from '../lib/requests';
-import { matchHaptic } from '../lib/haptics';
+import { formatDepart } from '../lib/format';
+import { usePickup } from '../lib/usePickup';
+import { matchHaptic, selectionHaptic } from '../lib/haptics';
 
 // Live list of pending ride requests aimed at this driver's token. Accept is
 // atomic (race winner); losing requests vanish via realtime (target dismissed).
-export function IncomingRequests({ driverId, onMatched }: { driverId: string; onMatched: () => void }) {
+export function IncomingRequests({
+  driverId,
+  onMatched,
+  onArrive,
+  children,
+}: {
+  driverId: string;
+  onMatched: () => void;
+  onArrive?: () => void; // the first request just showed up
+  children?: ReactNode; // shown below the requests, only while there are some
+}) {
   const [incoming, setIncoming] = useState<Incoming[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -39,6 +54,12 @@ export function IncomingRequests({ driverId, onMatched }: { driverId: string; on
     load();
     return subscribeDriverTargets(driverId, load);
   }, [driverId, load]);
+
+  const waiting = incoming.length > 0;
+  useEffect(() => {
+    if (waiting) onArrive?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [waiting]);
 
   async function accept(i: Incoming) {
     setBusy(i.target_id);
@@ -81,35 +102,146 @@ export function IncomingRequests({ driverId, onMatched }: { driverId: string; on
         </Pressable>
       ) : null}
       {incoming.map((i) => (
-        <Card key={i.target_id} className="gap-3">
-          <View className="flex-row items-center gap-3">
-            <Avatar name={i.passenger_name || 'Passenger'} uri={i.passenger_photo} size={40} />
-            <Text className="text-text text-base font-semibold flex-1" numberOfLines={1}>
-              {i.passenger_name || 'Passenger'}
+        <RequestCard
+          key={i.target_id}
+          request={i}
+          busy={busy === i.target_id}
+          onAccept={() => accept(i)}
+          onDecline={() => decline(i)}
+        />
+      ))}
+      {waiting ? children : null}
+    </View>
+  );
+}
+
+// Who, how much, when and where at a glance. Tapping opens the full addresses
+// and the answer buttons.
+function RequestCard({
+  request: r,
+  busy,
+  onAccept,
+  onDecline,
+}: {
+  request: Incoming;
+  busy: boolean;
+  onAccept: () => void;
+  onDecline: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [detail, setDetail] = useState<IncomingDetail | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  const load = useCallback(() => {
+    setFailed(false);
+    getIncomingDetail(r.request_id)
+      .then(setDetail)
+      .catch(() => setFailed(true));
+  }, [r.request_id]);
+  useEffect(load, [load]);
+
+  const pickup = usePickup({
+    route: detail?.route_polyline,
+    lat: detail?.pickup_lat,
+    lng: detail?.pickup_lng,
+    departAt: detail?.depart_at,
+  });
+
+  return (
+    <Card className="gap-4">
+      <Pressable
+        onPress={() => {
+          selectionHaptic();
+          setOpen(!open);
+        }}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        className="gap-4 active:opacity-80"
+      >
+        <View className="flex-row items-center gap-3">
+          <Avatar name={r.passenger_name || 'Passenger'} uri={r.passenger_photo} size={44} />
+          <View className="flex-1">
+            <Text className="text-text text-base font-semibold" numberOfLines={1}>
+              {r.passenger_name || 'Passenger'}
             </Text>
-            <Text className="text-text text-base font-bold tabular-nums">₹{i.offered_price}</Text>
+            <Text className="text-muted text-xs">wants to join your ride</Text>
+          </View>
+          <Text className="text-text text-lg font-bold tabular-nums">₹{r.offered_price}</Text>
+        </View>
+
+        <View className="gap-1">
+          <Text className="text-muted text-xs">Pick them up</Text>
+          <Text className={`text-lg font-bold ${pickup ? 'text-accent' : 'text-muted'}`}>
+            {pickup ? formatDepart(pickup.at, '~') : failed ? 'Time not loaded' : 'Working out the time…'}
+          </Text>
+          <Text className="text-text text-sm" numberOfLines={open ? undefined : 1}>
+            {r.pickup_label}
+          </Text>
+        </View>
+
+        {open ? null : (
+          <View className="flex-row items-center justify-center gap-1">
+            <Text className="text-muted text-sm">See details and answer</Text>
+            <ChevronDown color={colors.muted} size={16} />
+          </View>
+        )}
+      </Pressable>
+
+      {open ? (
+        <Animated.View entering={FadeIn.duration(motion.base)} className="gap-4">
+          <View className="gap-1">
+            <Text className="text-muted text-xs">Drop them at</Text>
+            <Text className="text-text text-sm">{r.drop_label}</Text>
           </View>
 
-          <View className="flex-row items-center gap-2">
-            <Text className="text-text text-sm flex-1" numberOfLines={1}>
-              {i.pickup_label}
-            </Text>
-            <ArrowRight color={colors.muted} size={14} />
-            <Text className="text-text text-sm flex-1 text-right" numberOfLines={1}>
-              {i.drop_label}
-            </Text>
-          </View>
+          {detail && pickup ? (
+            <View className="flex-row justify-between gap-3">
+              <View className="flex-1 gap-1">
+                <Text className="text-muted text-xs">You leave</Text>
+                <Text className="text-text text-sm font-medium">{formatDepart(detail.depart_at)}</Text>
+              </View>
+              <View className="flex-1 gap-1">
+                <Text className="text-muted text-xs">Drive to pickup</Text>
+                <Text className="text-text text-sm font-medium">
+                  {pickup.meters < 100 ? 'Where you start' : `${(pickup.meters / 1000).toFixed(1)} km`}
+                </Text>
+              </View>
+            </View>
+          ) : null}
+
+          {failed ? (
+            <Pressable onPress={load} accessibilityRole="button" className="py-2 active:opacity-60">
+              <Text className="text-danger text-sm">Couldn't load the time. Tap to try again.</Text>
+            </Pressable>
+          ) : (
+            <Pressable
+              onPress={() => router.push(`/ride/request/${r.request_id}`)}
+              accessibilityRole="button"
+              className="py-1 active:opacity-60"
+            >
+              <Text className="text-accent text-sm font-medium">See the route on the map</Text>
+            </Pressable>
+          )}
 
           <View className="flex-row gap-2">
             <View className="flex-1">
-              <Button label="Decline" variant="secondary" onPress={() => decline(i)} disabled={busy === i.target_id} />
+              <Button label="Decline" variant="secondary" onPress={onDecline} disabled={busy} />
             </View>
             <View className="flex-1">
-              <Button label="Accept" loading={busy === i.target_id} onPress={() => accept(i)} />
+              <Button label="Accept" loading={busy} onPress={onAccept} />
             </View>
           </View>
-        </Card>
-      ))}
-    </View>
+
+          <Pressable
+            onPress={() => setOpen(false)}
+            accessibilityRole="button"
+            className="flex-row items-center justify-center gap-1 active:opacity-60"
+          >
+            <Text className="text-muted text-sm">Hide details</Text>
+            <ChevronUp color={colors.muted} size={16} />
+          </Pressable>
+        </Animated.View>
+      ) : null}
+    </Card>
   );
 }

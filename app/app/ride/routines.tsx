@@ -25,6 +25,7 @@ import {
   deleteRoutine,
   describeDays,
   describeTime,
+  toIndiaTime,
   DAY_LABELS,
   type CommuteRoutine,
 } from '../../lib/commute';
@@ -202,7 +203,7 @@ function RoutineComposer({ onCancel, onSaved }: { onCancel: () => void; onSaved:
 
   const [vehicle, setVehicle] = useState<Vehicle | null>(null);
   const [days, setDays] = useState<number[]>([1, 2, 3, 4, 5]); // Mon–Fri default
-  const [time, setTime] = useState<{ h: number; m: number } | null>(null);
+  const [time, setTime] = useState<string | null>(null); // India time, 'HH:MM'
   const [seats, setSeats] = useState(3);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -250,7 +251,7 @@ function RoutineComposer({ onCancel, onSaved }: { onCancel: () => void; onSaved:
         dest,
         routePolyline: route.encoded,
         daysOfWeek: days,
-        departTime: `${String(time.h).padStart(2, '0')}:${String(time.m).padStart(2, '0')}`,
+        departTime: time,
         seats,
         pricePerSeat: suggestedPrice(route.distanceKm),
       });
@@ -263,9 +264,7 @@ function RoutineComposer({ onCancel, onSaved }: { onCancel: () => void; onSaved:
     }
   }
 
-  const timeLabel = time
-    ? describeTime(`${String(time.h).padStart(2, '0')}:${String(time.m).padStart(2, '0')}:00`)
-    : 'Pick a time';
+  const timeLabel = time ? describeTime(time) : 'Pick a time';
 
   return (
     <Screen edges={['top', 'bottom']}>
@@ -282,8 +281,8 @@ function RoutineComposer({ onCancel, onSaved }: { onCancel: () => void; onSaved:
 
       <ScrollView contentContainerClassName="px-6 pt-2 pb-8 gap-5" keyboardShouldPersistTaps="handled">
         <Text className="text-muted text-sm">
-          MeAau publishes this ride for you shortly before each departure, so passengers can find it
-          without you posting anything.
+          MeAau posts this ride for you, so passengers can find it today and tomorrow. You can use the
+          app as usual until you accept someone.
         </Text>
 
         <Card className="gap-2">
@@ -353,7 +352,7 @@ function RoutineComposer({ onCancel, onSaved }: { onCancel: () => void; onSaved:
         allDay
         title="Departure time"
         onConfirm={(d) => {
-          setTime({ h: d.getHours(), m: d.getMinutes() });
+          setTime(toIndiaTime(d));
           timeSheetRef.current?.dismiss();
         }}
       />

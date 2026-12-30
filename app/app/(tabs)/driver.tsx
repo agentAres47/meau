@@ -26,7 +26,7 @@ import { useSession } from '../../store/session';
 import { useDriverRideDraft } from '../../store/driverRideDraft';
 import { useDriverLive } from '../../store/driverLive';
 import { getDriverStatus, type DriverStatus } from '../../lib/driver';
-import { getMyActiveToken, cancelRideToken, createRideToken, getMyVehicle, type RideToken, type Vehicle } from '../../lib/rides';
+import { getMyActiveToken, locksDriver, cancelRideToken, createRideToken, getMyVehicle, type RideToken, type Vehicle } from '../../lib/rides';
 import { getMatchedPassengers, subscribeMatchedRequests, type MatchedPassenger } from '../../lib/requests';
 import { decodeRoute, currentPlace, getRoute, suggestedPrice, type Place, type Route } from '../../lib/maps';
 import { formatDepart } from '../../lib/format';
@@ -111,9 +111,11 @@ export default function Driver() {
   }, [profile?.id, refresh]);
 
   function onCancel() {
-    if (matched.length === 0) return void cancelRide();
     const n = matched.length;
-    Alert.alert('Cancel this ride?', `${n} matched passenger${n > 1 ? 's' : ''} will be told it's cancelled.`, [
+    const message = n
+      ? `${n} matched passenger${n > 1 ? 's' : ''} will be told it's cancelled.`
+      : 'Passengers will no longer be able to find it.';
+    Alert.alert('Cancel this ride?', message, [
       { text: 'Keep ride', style: 'cancel' },
       { text: 'Cancel ride', style: 'destructive', onPress: cancelRide },
     ]);
@@ -144,7 +146,7 @@ export default function Driver() {
   const setLive = useDriverLive((s) => s.setLive);
   useEffect(() => {
     if (loading || loadError) return;
-    setLive(!!token);
+    setLive(locksDriver(token));
   }, [token, loading, loadError, setLive]);
 
   // Live ride -> open the sheet expanded so the whole live card (incoming
@@ -441,6 +443,14 @@ export default function Driver() {
               </>
             ) : (
               <View className="gap-4">
+                {/* Requests for a daily routine arrive with no ride on screen. */}
+                <IncomingRequests
+                  driverId={profile.id}
+                  onMatched={refresh}
+                  onArrive={() => sheetRef.current?.snapToIndex(1)}
+                >
+                  <Text className="text-text text-base font-semibold mt-3">Or post a new ride</Text>
+                </IncomingRequests>
                 <View className="gap-2">
                   <Text className="text-sm text-muted">When</Text>
                   <View className="flex-row items-center gap-2">
