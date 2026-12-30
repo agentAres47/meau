@@ -78,6 +78,9 @@ async function resolveAuthUser(token: string): Promise<string | null> {
 }
 
 const app = express();
+// Requests arrive through the Cloudflare Tunnel on this same machine. Trust only
+// private addresses to pass on the real one, so req.ip is the student's.
+app.set('trust proxy', ['loopback', 'linklocal', 'uniquelocal']);
 app.use(cors());
 app.use(express.json());
 
@@ -85,10 +88,12 @@ app.get('/health', (_req, res) => {
   res.json({ ok: true });
 });
 
-// Rate limit: 5 verify attempts per minute per IP (03-AUTH-AMIZONE.md checklist).
+// Rate limit: 60 verify attempts per minute per IP. Not the 5 in 03-AUTH-AMIZONE.md:
+// everyone on campus Wi-Fi shares one address, and passwords are only ever tried on
+// Amizone's own page, so this guards against floods, not password guessing.
 const verifyLimiter = rateLimit({
   windowMs: 60_000,
-  max: 5,
+  max: 60,
   standardHeaders: true,
   legacyHeaders: false,
 });
