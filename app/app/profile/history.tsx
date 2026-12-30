@@ -96,6 +96,14 @@ export default function RideHistory() {
                   {fare != null ? (
                     <Text className="text-text text-xs font-medium tabular-nums">₹{fare}</Text>
                   ) : null}
+                  <Pressable
+                    onPress={() => router.push(`/ride/safety/${h.match_id}`)}
+                    accessibilityRole="button"
+                    hitSlop={10}
+                    className="active:opacity-60"
+                  >
+                    <Text className="text-accent text-xs font-medium">Report</Text>
+                  </Pressable>
                 </View>
               </Card>
             );

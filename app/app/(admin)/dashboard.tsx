@@ -17,10 +17,15 @@ import {
   approveDriverApplication,
   rejectDriverApplication,
   deleteProfile,
+  getAdminReports,
+  closeReport,
   type AdminStats,
   type PendingDriverApplication,
   type AdminProfile,
+  type AdminReport,
 } from '../../lib/admin';
+import { REPORT_REASONS } from '../../lib/safety';
+import { formatDepart } from '../../lib/format';
 
 type LoadState = 'loading' | 'ready' | 'unauthorized' | 'error';
 
@@ -111,11 +116,46 @@ function DriverApplicationCard({
   );
 }
 
+function ReportCard({ report: r, onClose }: { report: AdminReport; onClose: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+
+  async function close() {
+    setBusy(true);
+    try {
+      await onClose();
+    } catch {
+      Alert.alert('Could not close that report', 'Nothing was changed. Try again.');
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card className="gap-3">
+      <View className="gap-0.5">
+        <Text className="text-danger text-base font-semibold">
+          {REPORT_REASONS.find((x) => x.code === r.reason)?.label ?? r.reason}
+        </Text>
+        <Text className="text-muted text-xs">Sent {formatDepart(r.created_at)}</Text>
+      </View>
+      {r.note ? <Text className="text-text text-sm">{r.note}</Text> : null}
+      <View className="gap-1">
+        <Text className="text-muted text-xs">About: {r.about}</Text>
+        <Text className="text-muted text-xs">Ride: {r.ride}</Text>
+        <Text className="text-muted text-xs">
+          From: {r.reporter_name ? `${r.reporter_name} (${r.reporter_amizone_id}) · ${r.reporter_phone ?? 'no phone'}` : 'deleted account'}
+        </Text>
+      </View>
+      <Button label="Mark as handled" variant="secondary" loading={busy} onPress={close} />
+    </Card>
+  );
+}
+
 export default function AdminDashboard() {
   const [state, setState] = useState<LoadState>('loading');
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [pending, setPending] = useState<PendingDriverApplication[]>([]);
   const [profiles, setProfiles] = useState<AdminProfile[]>([]);
+  const [reports, setReports] = useState<AdminReport[] | null>(null); // null = couldn't load
   const [refreshing, setRefreshing] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
@@ -131,11 +171,13 @@ export default function AdminDashboard() {
         setState('unauthorized');
         return;
       }
-      const [statsRes, pendingRes, profilesRes] = await Promise.all([
+      const [statsRes, pendingRes, profilesRes, reportsRes] = await Promise.all([
         getAdminStats(),
         getPendingDriverApplications(),
         getAdminProfiles(),
+        getAdminReports().catch(() => null),
       ]);
+      setReports(reportsRes);
       setStats(statsRes);
       setPending(pendingRes);
       setProfiles(profilesRes);
@@ -241,6 +283,28 @@ export default function AdminDashboard() {
             </View>
           </View>
         ) : null}
+
+        <View className="gap-3">
+          <Text className="text-text text-base font-semibold">Reports{reports?.length ? ` (${reports.length})` : ''}</Text>
+          {reports?.length ? (
+            reports.map((r) => (
+              <ReportCard
+                key={r.id}
+                report={r}
+                onClose={async () => {
+                  await closeReport(r.id);
+                  await load();
+                }}
+              />
+            ))
+          ) : (
+            <Card>
+              <Text className={`text-sm text-center ${reports ? 'text-muted' : 'text-danger'}`}>
+                {reports ? 'No open reports.' : "Couldn't load reports. Pull down to refresh."}
+              </Text>
+            </Card>
+          )}
+        </View>
 
         <View className="gap-3">
           <Text className="text-text text-base font-semibold">Driver licence queue</Text>

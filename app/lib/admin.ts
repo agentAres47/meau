@@ -47,6 +47,29 @@ export async function rejectDriverApplication(amizoneId: string, reason?: string
   if (error) throw new Error(error.message);
 }
 
+export type AdminReport = {
+  id: string;
+  about: string;
+  ride: string;
+  reason: string;
+  note: string;
+  created_at: string;
+  reporter_name: string | null; // null once they delete their account
+  reporter_amizone_id: string | null;
+  reporter_phone: string | null;
+};
+
+export async function getAdminReports(): Promise<AdminReport[]> {
+  const { data, error } = await supabase.rpc('admin_reports');
+  if (error) throw new Error(error.message);
+  return (data as AdminReport[]) ?? [];
+}
+
+export async function closeReport(id: string): Promise<void> {
+  const { error } = await supabase.rpc('admin_close_report', { p_report_id: id });
+  if (error) throw new Error(error.message);
+}
+
 export type AdminProfile = {
   id: string;
   amizone_id: string;

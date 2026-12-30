@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import { forgetTrustedContact } from './safety';
 import type { Profile } from '../store/session';
 
 // Removes files and fails if any survive: remove() reports no error for a file
@@ -31,4 +32,5 @@ export async function deleteMyAccount(profile: Profile): Promise<void> {
 
   const { error } = await supabase.rpc('delete_my_account');
   if (error) throw error;
+  await forgetTrustedContact(profile.id).catch(() => {});
 }

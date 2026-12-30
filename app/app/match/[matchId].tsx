@@ -5,7 +5,7 @@ import { KeyboardAvoidingView, useKeyboardState } from 'react-native-keyboard-co
 import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Screen } from '../../components/Screen';
-import { ChevronLeft, Send, ShieldCheck, Users } from 'lucide-react-native';
+import { ChevronLeft, Send, Shield, ShieldCheck, Users } from 'lucide-react-native';
 import { colors } from '../../theme/tokens';
 import { formatDepart } from '../../lib/format';
 import { setActiveMatch, ensureNotificationPermission, clearNotifications } from '../../lib/notifications';
@@ -291,6 +291,15 @@ export default function MatchChat() {
             </View>
           </>
         )}
+        <Pressable
+          onPress={() => router.push(`/ride/safety/${matchId}`)}
+          accessibilityRole="button"
+          accessibilityLabel="Safety"
+          hitSlop={8}
+          className="p-1 active:opacity-60"
+        >
+          <Shield color={colors.danger} size={22} />
+        </Pressable>
       </View>
 
       {/* Shrink the chat on Android instead of adding keyboard-sized padding.

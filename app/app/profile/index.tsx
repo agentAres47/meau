@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
-import { View, Text, ScrollView, Pressable } from 'react-native';
+import { View, Text, Pressable } from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { Alert } from '../../components/AppAlert';
 import { router, useFocusEffect } from 'expo-router';
 import { Screen } from '../../components/Screen';
@@ -13,6 +14,8 @@ import { Skeleton } from '../../components/Skeleton';
 import { useSession } from '../../store/session';
 import { getDriverStatus, type DriverStatus } from '../../lib/driver';
 import { deleteMyAccount } from '../../lib/account';
+import { useTrustedContact } from '../../lib/safety';
+import { TrustedContactCard } from '../../components/TrustedContactCard';
 
 const ROLE_LABEL: Record<string, string> = {
   student: 'Student',
@@ -26,6 +29,7 @@ export default function Profile() {
   const [driver, setDriver] = useState<{ status: DriverStatus; reason: string | null } | null>(null);
   const [driverFailed, setDriverFailed] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const trusted = useTrustedContact(profile?.id);
 
   useFocusEffect(
     useCallback(() => {
@@ -80,7 +84,11 @@ export default function Profile() {
         <Text className="text-text text-base font-semibold">Profile</Text>
       </View>
 
-      <ScrollView contentContainerClassName="px-6 pt-4 pb-8 gap-5">
+      <KeyboardAwareScrollView
+        contentContainerClassName="px-6 pt-4 pb-8 gap-5"
+        keyboardShouldPersistTaps="handled"
+        bottomOffset={24}
+      >
         <View className="items-center gap-3">
           <Avatar name={profile.full_name || 'MeAau'} uri={profile.photo_url} size={88} />
           <View className="items-center gap-1">
@@ -101,6 +109,8 @@ export default function Profile() {
         </Card>
 
         <DriverSection isVerified={profile.is_driver_verified} driver={driver} failed={driverFailed} />
+
+        <TrustedContactCard contact={trusted.contact} onSave={trusted.save} />
 
         <Pressable
           onPress={() => router.push('/profile/history')}
@@ -124,7 +134,7 @@ export default function Profile() {
         >
           <Text className="text-danger text-sm">{deleting ? 'Deleting your account…' : 'Delete account'}</Text>
         </Pressable>
-      </ScrollView>
+      </KeyboardAwareScrollView>
     </Screen>
   );
 }
