@@ -363,6 +363,7 @@ export default function MatchChat() {
             placeholder="Message…"
             placeholderTextColor={colors.muted}
             multiline
+            maxLength={2000}
             className="flex-1 max-h-28 bg-surface2 text-text rounded-2xl px-4 py-3 text-base"
           />
           <Pressable
