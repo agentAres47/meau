@@ -136,18 +136,17 @@ export type ActiveRequest = {
 };
 
 // The passenger's current live request, if any (used to gate re-requesting).
+// `booked`: requests already accepted for a later ride, which don't count.
 // Throws rather than returning null: "couldn't check" must not look like "no
 // active ride", which would let them start a second one.
-export async function getActiveRequest(passengerId: string): Promise<ActiveRequest | null> {
+export async function getActiveRequest(passengerId: string, booked: (string | null)[]): Promise<ActiveRequest | null> {
   const { data, error } = await supabase
     .from('ride_requests')
     .select('id, status, matched_driver_id')
     .eq('passenger_id', passengerId)
     .in('status', ['searching', 'matched'])
-    .order('created_at', { ascending: false })
-    .limit(1)
-    .maybeSingle();
+    .order('created_at', { ascending: false });
   logDbError('getActiveRequest', error);
   if (error) throw new Error('Could not check your current ride.');
-  return (data as ActiveRequest) ?? null;
+  return (data as ActiveRequest[]).find((r) => !booked.includes(r.id)) ?? null;
 }

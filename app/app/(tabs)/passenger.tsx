@@ -33,7 +33,10 @@ import {
   type Match,
 } from '../../lib/passenger';
 import { arriveHaptic, selectionHaptic } from '../../lib/haptics';
-import { formatDepart } from '../../lib/format';
+import { formatDepart, ridesClash } from '../../lib/format';
+import { getBookedRides, type BookedRide } from '../../lib/match';
+import { useWhenDue } from '../../lib/useWhenDue';
+import { BookedRideBanner } from '../../components/BookedRide';
 
 export default function Passenger() {
   const profile = useSession((s) => s.profile);
@@ -41,12 +44,15 @@ export default function Passenger() {
   // undefined = resolving, null = failed after retries, string = ready (H2).
   const [matchId, setMatchId] = useState<string | null | undefined>(undefined);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [booked, setBooked] = useState<BookedRide[]>([]);
 
   const loadActive = useCallback(async () => {
     if (!profile) return;
     let a: ActiveRequest | null;
     try {
-      a = await getActiveRequest(profile.id);
+      const later = await getBookedRides();
+      a = await getActiveRequest(profile.id, later.map((r) => r.ride_request_id));
+      setBooked(later);
     } catch {
       setLoadFailed(true); // only shown before the first successful check
       return;
@@ -70,6 +76,9 @@ export default function Passenger() {
       loadActive();
     }, [loadActive])
   );
+
+  // A booking turns into the ride page when it is nearly time to leave.
+  useWhenDue(booked.map((r) => r.depart_at), loadActive);
 
   // A 'searching' request that THIS screen is already presenting in place (the
   // search/results choreography below) must not be bounced to the standalone
@@ -157,7 +166,7 @@ export default function Passenger() {
     );
   }
 
-  return <SearchForm />;
+  return <SearchForm booked={booked} onBookingChange={loadActive} />;
 }
 
 // Fallback map center if location permission is denied/unavailable — Mumbai,
@@ -218,7 +227,7 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // scanning, and when matches land the same sheet keeps growing into the
 // results list. Nothing is pushed, nothing is unmounted, so there is never a
 // frame where one screen left and another arrived.
-function SearchForm() {
+function SearchForm({ booked, onBookingChange }: { booked: BookedRide[]; onBookingChange: () => void }) {
   const profile = useSession((s) => s.profile);
   const { origin: pickup, dest: drop, reset } = useRideDraft();
   const setResults = useSearch((s) => s.setResults);
@@ -389,6 +398,9 @@ function SearchForm() {
   function openFareConfirm() {
     setFormError(null);
     if (!pickup || !drop) return setFormError('Set your pickup and drop.');
+    const time = now ? new Date() : when;
+    const clash = booked.find((r) => ridesClash(r.depart_at!, time));
+    if (clash) return setFormError(`You already have a ride booked for ${formatDepart(clash.depart_at!)}.`);
     fareSheetRef.current?.present();
   }
 
@@ -652,6 +664,13 @@ function SearchForm() {
           onPressPickup={() => router.push('/modal/location-picker?field=origin')}
           onPressDrop={() => router.push('/modal/location-picker?field=dest')}
         />
+        {phase === 'idle' ? (
+          booked.map((r) => (
+            <View key={r.match_id} className="mt-3">
+              <BookedRideBanner ride={r} onChange={onBookingChange} />
+            </View>
+          ))
+        ) : null}
       </View>
 
       <View pointerEvents="box-none" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: dockFootprint }}>

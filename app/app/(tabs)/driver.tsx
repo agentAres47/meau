@@ -26,10 +26,12 @@ import { useSession } from '../../store/session';
 import { useDriverRideDraft } from '../../store/driverRideDraft';
 import { useDriverLive } from '../../store/driverLive';
 import { getDriverStatus, type DriverStatus } from '../../lib/driver';
-import { getMyActiveToken, locksDriver, cancelRideToken, createRideToken, getMyVehicle, type RideToken, type Vehicle } from '../../lib/rides';
+import { getMyRides, locksDriver, cancelRideToken, createRideToken, getMyVehicle, type RideToken, type Vehicle } from '../../lib/rides';
 import { getMatchedPassengers, subscribeMatchedRequests, type MatchedPassenger } from '../../lib/requests';
 import { decodeRoute, currentPlace, getRoute, suggestedPrice, type Place, type Route } from '../../lib/maps';
-import { formatDepart } from '../../lib/format';
+import { formatDepart, ridesClash } from '../../lib/format';
+import { useWhenDue } from '../../lib/useWhenDue';
+import { UpcomingRideCard } from '../../components/UpcomingRideCard';
 
 // Map-first driver home (PRODUCT_MEMORY "Driver Mode": the map remains, the
 // sheet transforms — this tab should feel like the same stitched surface as
@@ -61,7 +63,8 @@ export default function Driver() {
   const [status, setStatus] = useState<DriverStatus | null>(null);
   const [token, setToken] = useState<RideToken | null>(null);
   const [matched, setMatched] = useState<MatchedPassenger[]>([]);
-  const [busy, setBusy] = useState(false);
+  const [upcoming, setUpcoming] = useState<{ ride: RideToken; passengers: MatchedPassenger[] }[]>([]);
+  const [busy, setBusy] = useState<string | null>(null); // the ride being cancelled
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [cancelError, setCancelError] = useState<string | null>(null);
@@ -73,13 +76,18 @@ export default function Driver() {
     if (!p) return;
     if (!quiet) setLoadError(null);
     try {
-      const [d, t] = await Promise.all([
+      const [d, { active: t, upcoming: next }] = await Promise.all([
         getDriverStatus(p.id),
-        p.is_driver_verified ? getMyActiveToken(p.id) : Promise.resolve(null),
+        p.is_driver_verified ? getMyRides(p.id) : Promise.resolve({ active: null, upcoming: [] }),
+      ]);
+      const [mine, later] = await Promise.all([
+        t ? getMatchedPassengers(t.id) : [],
+        Promise.all(next.map(async (ride) => ({ ride, passengers: await getMatchedPassengers(ride.id) }))),
       ]);
       setStatus(d.status);
       setToken(t);
-      setMatched(t ? await getMatchedPassengers(t.id) : []);
+      setMatched(mine);
+      setUpcoming(later);
       setLoadError(null);
     } catch {
       if (!quiet) setLoadError("We couldn't verify your active ride. Check your connection and try again.");
@@ -110,25 +118,30 @@ export default function Driver() {
     return subscribeMatchedRequests(profile.id, () => refresh(true));
   }, [profile?.id, refresh]);
 
-  function onCancel() {
-    const n = matched.length;
+  // A booking turns into the live ride when it is nearly time to leave.
+  useWhenDue(upcoming.map((u) => u.ride.depart_at), () => refresh(true));
+
+  function onCancel(ride: RideToken, n: number) {
     const message = n
       ? `${n} matched passenger${n > 1 ? 's' : ''} will be told it's cancelled.`
       : 'Passengers will no longer be able to find it.';
     Alert.alert('Cancel this ride?', message, [
       { text: 'Keep ride', style: 'cancel' },
-      { text: 'Cancel ride', style: 'destructive', onPress: cancelRide },
+      { text: 'Cancel ride', style: 'destructive', onPress: () => cancelRide(ride) },
     ]);
   }
 
-  async function cancelRide() {
-    if (!token || !profile) return;
-    setBusy(true);
+  async function cancelRide(ride: RideToken) {
+    if (!profile) return;
+    setBusy(ride.id);
     setCancelError(null);
     try {
-      await cancelRideToken(token.id, profile.id);
-      setToken(null);
-      setMatched([]);
+      await cancelRideToken(ride.id, profile.id);
+      if (ride.id === token?.id) {
+        setToken(null);
+        setMatched([]);
+      }
+      setUpcoming((list) => list.filter((u) => u.ride.id !== ride.id));
     } catch (e) {
       // A failed cancel used to escape as an unhandled rejection: the spinner
       // stopped, the live card stayed exactly as it was, and nothing told the
@@ -137,7 +150,7 @@ export default function Driver() {
       setCancelError(e instanceof Error ? e.message : 'Could not cancel the ride. Try again.');
       await refresh();
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   }
 
@@ -154,9 +167,10 @@ export default function Driver() {
   // the collapsed snap the Cancel button sat below the fold, hidden behind the
   // dock with nothing signalling the sheet could be dragged up.
   const sheetRef = useRef<ElementRef<typeof BottomSheet>>(null);
+  const hasUpcoming = upcoming.length > 0;
   useEffect(() => {
-    sheetRef.current?.snapToIndex(token ? 1 : 0);
-  }, [token]);
+    sheetRef.current?.snapToIndex(token || hasUpcoming ? 1 : 0);
+  }, [token, hasUpcoming]);
 
   // --- Map-first presentation ---
   const mapRef = useRef<MapView>(null);
@@ -267,6 +281,9 @@ export default function Driver() {
   async function openSeatsConfirm() {
     setFormError(null);
     if (!origin || !dest) return setFormError('Set your pickup and destination.');
+    const time = now ? new Date() : when;
+    const clash = upcoming.find((u) => ridesClash(u.ride.depart_at, time));
+    if (clash) return setFormError(`You already have a ride at ${formatDepart(clash.ride.depart_at)}.`);
     if (!vehicle) {
       try {
         const v = await getMyVehicle(profile!.id);
@@ -333,6 +350,22 @@ export default function Driver() {
   const mapPickup = token && routeA ? routeA : posting && origin ? origin : null;
   const mapDrop = token && routeB ? routeB : posting && dest ? dest : null;
   const mapPath = token ? path : posting ? draftPath : undefined;
+
+  const upcomingCards = hasUpcoming ? (
+    <View className="gap-3">
+      <Text className="text-text text-base font-semibold">Your upcoming rides</Text>
+      {upcoming.map((u) => (
+        <UpcomingRideCard
+          key={u.ride.id}
+          ride={u.ride}
+          passengers={u.passengers}
+          busy={busy === u.ride.id}
+          onCancel={() => onCancel(u.ride, u.passengers.length)}
+        />
+      ))}
+      {cancelError && !token ? <Text className="text-danger text-sm">{cancelError}</Text> : null}
+    </View>
+  ) : null;
 
   return (
     <View style={{ flex: 1 }}>
@@ -439,7 +472,13 @@ export default function Driver() {
               <>
                 <IncomingRequests driverId={profile.id} onMatched={refresh} />
                 <MatchedPassengers passengers={matched} />
-                <ActiveTokenCard token={token} onCancel={onCancel} busy={busy} error={cancelError} />
+                <ActiveTokenCard
+                  token={token}
+                  onCancel={() => onCancel(token, matched.length)}
+                  busy={busy === token.id}
+                  error={cancelError}
+                />
+                {upcomingCards}
               </>
             ) : (
               <View className="gap-4">
@@ -449,8 +488,12 @@ export default function Driver() {
                   onMatched={refresh}
                   onArrive={() => sheetRef.current?.snapToIndex(1)}
                 >
-                  <Text className="text-text text-base font-semibold mt-3">Or post a new ride</Text>
+                  {hasUpcoming ? null : (
+                    <Text className="text-text text-base font-semibold mt-3">Or post a new ride</Text>
+                  )}
                 </IncomingRequests>
+                {upcomingCards}
+                {hasUpcoming ? <Text className="text-text text-base font-semibold mt-3">Post another ride</Text> : null}
                 <View className="gap-2">
                   <Text className="text-sm text-muted">When</Text>
                   <View className="flex-row items-center gap-2">

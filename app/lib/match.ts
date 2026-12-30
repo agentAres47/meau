@@ -1,5 +1,6 @@
 import { supabase, subscribeRows } from './supabase';
 import { logDbError } from './dbError';
+import { isUpcoming } from './format';
 
 export type MatchStatus = {
   kind: 'ride' | 'autopool';
@@ -41,6 +42,33 @@ export async function getMatchStatus(matchId: string): Promise<MatchStatus | nul
   if (!data?.[0]) return null;
   // Only the pickup time needs this, so a failed read isn't worth an error.
   return { ...data[0], matched_at: match.data?.created_at ?? null } as MatchStatus;
+}
+
+export type BookedRide = MatchStatus & { match_id: string };
+
+// The passenger's accepted rides that are still for later. Only people on a match
+// can read it, so no filter by person is needed.
+export async function getBookedRides(): Promise<BookedRide[]> {
+  const { data, error } = await supabase
+    .from('matches')
+    .select('id, ride_requests!inner(status)')
+    .eq('ride_requests.status', 'matched')
+    .eq('kind', 'ride')
+    .eq('status', 'active')
+    .is('completed_at', null)
+    .order('created_at', { ascending: false })
+    .limit(20);
+  logDbError('getBookedRides', error);
+  if (error) throw new Error('Could not load your booked rides.');
+  const rides = await Promise.all(
+    data.map(async ({ id }) => {
+      const status = await getMatchStatus(id as string);
+      return status && { ...status, match_id: id as string };
+    })
+  );
+  return rides
+    .filter((r): r is BookedRide => r?.my_role === 'passenger' && r.request_status === 'matched' && isUpcoming(r.depart_at))
+    .sort((a, b) => a.depart_at!.localeCompare(b.depart_at!));
 }
 
 // Disbands THIS match only (other passengers matched to the same driver

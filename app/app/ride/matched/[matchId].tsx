@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, ScrollView, ActivityIndicator, StyleSheet } from 'react-native';
+import { View, Text, ScrollView, ActivityIndicator, Pressable, StyleSheet } from 'react-native';
 import { Alert } from '../../../components/AppAlert';
 import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
+import { Shield } from 'lucide-react-native';
 import { Screen } from '../../../components/Screen';
 import { colors, radius } from '../../../theme/tokens';
 import { Button } from '../../../components/Button';
@@ -12,7 +13,8 @@ import { MapPreview } from '../../../components/MapPreview';
 import { getMatchStatus, cancelMatch, endRide, subscribeMatch, getMatchOfferedPrice, type MatchStatus } from '../../../lib/match';
 import { subscribeRequest } from '../../../lib/passenger';
 import { decodeRoute, openNavigationTo } from '../../../lib/maps';
-import { formatDepart, formatPickup } from '../../../lib/format';
+import { formatDepart, formatPickup, isUpcoming } from '../../../lib/format';
+import { useWhenDue } from '../../../lib/useWhenDue';
 import { usePickup } from '../../../lib/usePickup';
 import { useSession } from '../../../store/session';
 import { ensureNotificationPermission } from '../../../lib/notifications';
@@ -84,6 +86,11 @@ export default function MatchedRide() {
   useEffect(() => {
     load();
   }, [load]);
+
+  // Booked for later: details, chat and cancel only. It becomes the ride page
+  // when it is nearly time to leave.
+  const booked = isUpcoming(status?.depart_at);
+  useWhenDue([status?.depart_at], load);
 
   // Realtime: if the OTHER side cancels while we're both looking at this
   // screen, we should leave too instead of sitting on a dead match.
@@ -256,6 +263,15 @@ export default function MatchedRide() {
           style={[styles.sheet, { paddingBottom: SHEET_BLEED + insets.bottom + 16 }, moment.cardStyle]}
           className="grow mt-5 px-6 pt-5 gap-4"
         >
+          {booked ? (
+            <View className="items-center gap-1">
+              <Text className="text-success text-base font-semibold">Ride booked</Text>
+              <Text className="text-muted text-sm text-center">
+                Nothing to do until then. This turns into your ride page 45 minutes before{' '}
+                {status.my_role === 'driver' ? 'you leave' : 'the driver leaves'}.
+              </Text>
+            </View>
+          ) : null}
           {pickupTime ? (
             <Text className="text-accent text-base font-semibold text-center">
               {formatPickup(pickupTime, status.my_role === 'driver')}
@@ -300,26 +316,50 @@ export default function MatchedRide() {
           {error ? <Text className="text-danger text-sm text-center">{error}</Text> : null}
 
           {/* Driver one-tap navigation to the passenger's pickup (Phase A). */}
-          {status.my_role === 'driver' && status.pickup_lat != null && status.pickup_lng != null ? (
+          {!booked && status.my_role === 'driver' && status.pickup_lat != null && status.pickup_lng != null ? (
             <Button
               label="Navigate to pickup"
               onPress={() => openNavigationTo(status.pickup_lat!, status.pickup_lng!)}
             />
           ) : null}
 
-          <Button label="Message" onPress={() => router.push(`/match/${matchId}`)} />
+          {booked ? (
+            <Button
+              label="Done"
+              onPress={() => router.dismissTo(status.my_role === 'driver' ? '/(tabs)/driver' : '/(tabs)/passenger')}
+            />
+          ) : null}
+          <Button
+            label="Message"
+            variant={booked ? 'secondary' : 'primary'}
+            onPress={() => router.push(`/match/${matchId}`)}
+          />
           {/* F8: either participant can mark the ride done. Manual only for now
               (ponytail: no auto-complete timeout yet). */}
           <View className="flex-row gap-3">
-            <View className="flex-1">
-              <Button label="End ride" variant="secondary" loading={endBusy} onPress={confirmEnd} />
-            </View>
+            {booked ? null : (
+              <View className="flex-1">
+                <Button label="End ride" variant="secondary" loading={endBusy} onPress={confirmEnd} />
+              </View>
+            )}
             <View className="flex-1">
               <Button label="Cancel ride" variant="secondary" loading={busy} onPress={confirmCancel} />
             </View>
           </View>
         </Animated.View>
       </ScrollView>
+      {moment.playing || booked ? null : (
+        <Pressable
+          onPress={() => router.push(`/ride/safety/${matchId}`)}
+          accessibilityRole="button"
+          hitSlop={8}
+          style={{ top: insets.top + 8 }}
+          className="absolute right-4 flex-row items-center gap-1.5 rounded-full bg-surface2 border border-glassBorder px-3 py-2 active:opacity-60"
+        >
+          <Shield color={colors.danger} size={16} />
+          <Text className="text-text text-sm font-medium">Safety</Text>
+        </Pressable>
+      )}
     </Screen>
   );
 }

@@ -3,6 +3,7 @@ import { logDbError } from './dbError';
 import type { Place } from './maps';
 import { cancelMatch } from './match';
 import { declineTarget, getIncoming, getMatchedPassengers } from './requests';
+import { isUpcoming } from './format';
 
 export type RideToken = {
   id: string;
@@ -21,8 +22,9 @@ export type RideToken = {
 // so they must not tie the driver down: only accepting a passenger does.
 const isUnclaimedRoutine = (t: RideToken) => !!t.commute_routine_id && t.seats_left === t.seats_total;
 
-// Keeps the driver in driver mode, with the other tabs locked.
-export const locksDriver = (t: RideToken | null) => !!t && !isUnclaimedRoutine(t);
+// Keeps the driver in driver mode, with the other tabs locked. A ride for later
+// is only a booking: it doesn't, until it is nearly time to leave.
+export const locksDriver = (t: RideToken | null) => !!t && !isUnclaimedRoutine(t) && !isUpcoming(t.depart_at);
 
 export type Vehicle = { id: string; type: 'car' | 'bike'; seats: number; make_model: string | null };
 
@@ -41,10 +43,10 @@ export async function getMyVehicle(profileId: string): Promise<Vehicle | null> {
   return (data as Vehicle) ?? null;
 }
 
-// The ride the Driver tab shows. The cold-start resume (lib/resume) and the driver
+// `active` is the ride in progress; `upcoming` are the ones for later. The cold-start resume (lib/resume) and the driver
 // tab-lock also key off this (through locksDriver), so a silent failure here quietly reopens the bug where a driver with a live
 // ride relaunched onto Passenger with the other tabs unlocked.
-export async function getMyActiveToken(profileId: string): Promise<RideToken | null> {
+export async function getMyRides(profileId: string): Promise<{ active: RideToken | null; upcoming: RideToken[] }> {
   const { data, error } = await supabase
     .from('ride_tokens')
     .select('id, origin_label, dest_label, route_polyline, depart_at, seats_total, seats_left, price_per_seat, status, commute_routine_id')
@@ -55,14 +57,18 @@ export async function getMyActiveToken(profileId: string): Promise<RideToken | n
     // both states.
     .in('status', ['live', 'matched'])
     .order('depart_at', { ascending: true });
-  logDbError('getMyActiveToken', error);
+  logDbError('getMyRides', error);
   if (error) throw new Error('Could not check your active ride.');
   const rides = (data as RideToken[]) ?? [];
-  // The next ride they are committed to, else a routine about to leave (so today's
-  // can still be cancelled).
-  const soon = Date.now() + 45 * 60_000;
-  return rides.find(locksDriver) ?? rides.find((t) => new Date(t.depart_at).getTime() <= soon) ?? null;
+  return {
+    // The ride they are committed to, else a routine about to leave (so today's
+    // can still be cancelled).
+    active: rides.find(locksDriver) ?? rides.find((t) => !isUpcoming(t.depart_at)) ?? null,
+    upcoming: rides.filter((t) => isUpcoming(t.depart_at) && !isUnclaimedRoutine(t)),
+  };
 }
+
+export const getMyActiveToken = async (profileId: string) => (await getMyRides(profileId)).active;
 
 export async function createRideToken(params: {
   driverId: string;
