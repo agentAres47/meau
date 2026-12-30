@@ -40,6 +40,14 @@ website/
 icon/
 supabase/
 .wrangler/
+.claude/
+.codex-runtime/
+skill-observations/
+plans/
+reports/
+tools/
+website logo/
+/*.png
 *.md
 
 # Secrets never travel — EAS environment variables supply these
