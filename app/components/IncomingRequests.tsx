@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { View, Text, Pressable } from 'react-native';
-import Animated, { FadeIn } from 'react-native-reanimated';
+import Animated, { FadeInDown, FadeOut, LinearTransition } from 'react-native-reanimated';
 import { router } from 'expo-router';
 import { colors, motion } from '../theme/tokens';
 import { ChevronDown, ChevronUp } from 'lucide-react-native';
 import { Card } from './Card';
+import { Collapse } from './Collapse';
 import { Button } from './Button';
 import { Avatar } from './Avatar';
 import {
@@ -102,13 +103,19 @@ export function IncomingRequests({
         </Pressable>
       ) : null}
       {incoming.map((i) => (
-        <RequestCard
+        <Animated.View
           key={i.target_id}
-          request={i}
-          busy={busy === i.target_id}
-          onAccept={() => accept(i)}
-          onDecline={() => decline(i)}
-        />
+          entering={FadeInDown.duration(motion.slow)}
+          exiting={FadeOut.duration(motion.fast)}
+          layout={LinearTransition.duration(motion.base)}
+        >
+          <RequestCard
+            request={i}
+            busy={busy === i.target_id}
+            onAccept={() => accept(i)}
+            onDecline={() => decline(i)}
+          />
+        </Animated.View>
       ))}
       {waiting ? children : null}
     </View>
@@ -148,7 +155,7 @@ function RequestCard({
   });
 
   return (
-    <Card className="gap-4">
+    <Card>
       <Pressable
         onPress={() => {
           selectionHaptic();
@@ -156,39 +163,41 @@ function RequestCard({
         }}
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
-        className="gap-4 active:opacity-80"
+        className="active:opacity-80"
       >
-        <View className="flex-row items-center gap-3">
-          <Avatar name={r.passenger_name || 'Passenger'} uri={r.passenger_photo} size={44} />
-          <View className="flex-1">
-            <Text className="text-text text-base font-semibold" numberOfLines={1}>
-              {r.passenger_name || 'Passenger'}
-            </Text>
-            <Text className="text-muted text-xs">wants to join your ride</Text>
+        <View className="gap-4">
+          <View className="flex-row items-center gap-3">
+            <Avatar name={r.passenger_name || 'Passenger'} uri={r.passenger_photo} size={44} />
+            <View className="flex-1">
+              <Text className="text-text text-base font-semibold" numberOfLines={1}>
+                {r.passenger_name || 'Passenger'}
+              </Text>
+              <Text className="text-muted text-xs">wants to join your ride</Text>
+            </View>
+            <Text className="text-text text-lg font-bold tabular-nums">₹{r.offered_price}</Text>
           </View>
-          <Text className="text-text text-lg font-bold tabular-nums">₹{r.offered_price}</Text>
+
+          <View className="gap-1">
+            <Text className="text-muted text-xs">Pick them up</Text>
+            <Text className={`text-lg font-bold ${pickup ? 'text-accent' : 'text-muted'}`}>
+              {pickup ? formatDepart(pickup.at, '~') : failed ? 'Time not loaded' : 'Working out the time…'}
+            </Text>
+            <Text className="text-text text-sm" numberOfLines={open ? undefined : 1}>
+              {r.pickup_label}
+            </Text>
+          </View>
         </View>
 
-        <View className="gap-1">
-          <Text className="text-muted text-xs">Pick them up</Text>
-          <Text className={`text-lg font-bold ${pickup ? 'text-accent' : 'text-muted'}`}>
-            {pickup ? formatDepart(pickup.at, '~') : failed ? 'Time not loaded' : 'Working out the time…'}
-          </Text>
-          <Text className="text-text text-sm" numberOfLines={open ? undefined : 1}>
-            {r.pickup_label}
-          </Text>
-        </View>
-
-        {open ? null : (
-          <View className="flex-row items-center justify-center gap-1">
+        <Collapse open={!open}>
+          <View className="flex-row items-center justify-center gap-1 pt-4">
             <Text className="text-muted text-sm">See details and answer</Text>
             <ChevronDown color={colors.muted} size={16} />
           </View>
-        )}
+        </Collapse>
       </Pressable>
 
-      {open ? (
-        <Animated.View entering={FadeIn.duration(motion.base)} className="gap-4">
+      <Collapse open={open}>
+        <View className="gap-4 pt-4">
           <View className="gap-1">
             <Text className="text-muted text-xs">Drop them at</Text>
             <Text className="text-text text-sm">{r.drop_label}</Text>
@@ -240,8 +249,8 @@ function RequestCard({
             <Text className="text-muted text-sm">Hide details</Text>
             <ChevronUp color={colors.muted} size={16} />
           </Pressable>
-        </Animated.View>
-      ) : null}
+        </View>
+      </Collapse>
     </Card>
   );
 }

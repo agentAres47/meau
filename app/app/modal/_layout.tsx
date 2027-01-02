@@ -7,7 +7,6 @@ export default function ModalLayout() {
       screenOptions={{
         headerShown: false,
         contentStyle: { backgroundColor: colors.bg },
-        presentation: 'modal',
       }}
     />
   );

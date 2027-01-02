@@ -3,13 +3,14 @@ import { View, Text, ScrollView, ActivityIndicator, Pressable, StyleSheet } from
 import { Alert } from '../../../components/AppAlert';
 import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { Shield } from 'lucide-react-native';
 import { Screen } from '../../../components/Screen';
 import { colors, radius } from '../../../theme/tokens';
 import { Button } from '../../../components/Button';
 import { MatchHero, useMatchMoment } from '../../../components/MatchHero';
 import { MapPreview } from '../../../components/MapPreview';
+import { RideComplete } from '../../../components/RideComplete';
 import { getMatchStatus, cancelMatch, endRide, subscribeMatch, getMatchOfferedPrice, type MatchStatus } from '../../../lib/match';
 import { subscribeRequest } from '../../../lib/passenger';
 import { decodeRoute, openNavigationTo } from '../../../lib/maps';
@@ -106,21 +107,33 @@ export default function MatchedRide() {
     return subscribeMatch(matchId, load);
   }, [matchId, load]);
 
-  // F8: once completed, leave straight to the driver/passenger tab. Guarded so
-  // it fires exactly once even if both the manual endRide() call and this
-  // realtime-driven reload land. (Ratings were removed — no rate screen.)
+  const home = status?.my_role === 'driver' ? '/(tabs)/driver' : '/(tabs)/passenger';
+  const goHome = useCallback(() => router.dismissTo(home), [home]);
+
+  // F8: once completed, show "Ride complete" to whoever is watching the ride.
+  // Anyone else (in the chat, or opening a ride that was already over) goes
+  // straight to their tab. Guarded so it fires exactly once even if both the
+  // manual endRide() call and this realtime-driven reload land.
+  const navigation = useNavigation();
+  const [complete, setComplete] = useState(false);
   const ratedRef = useRef(false);
+  const sawRideRef = useRef(false);
   useEffect(() => {
-    if (!status || !status.completed_at || !matchId || ratedRef.current) return;
+    if (!status || ratedRef.current) return;
+    if (!status.completed_at) {
+      sawRideRef.current = true;
+      return;
+    }
     ratedRef.current = true;
-    router.dismissTo(status.my_role === 'driver' ? '/(tabs)/driver' : '/(tabs)/passenger');
-  }, [status, matchId]);
+    if (sawRideRef.current && navigation.isFocused()) setComplete(true);
+    else goHome();
+  }, [status, navigation, goHome]);
 
   // On the other side cancelling (BUG 3), tell this user explicitly instead of a
   // silent redirect, then leave. Guarded so it fires exactly once.
   const leftRef = useRef(false);
   useEffect(() => {
-    if (!status || status.request_status === 'matched' || leftRef.current) return;
+    if (!status || status.completed_at || status.request_status === 'matched' || leftRef.current) return;
     leftRef.current = true;
     const dest = status.my_role === 'driver' ? '/(tabs)/driver' : '/(tabs)/passenger';
     if (status.request_status === 'cancelled') {
@@ -158,8 +171,8 @@ export default function MatchedRide() {
     try {
       await endRide(matchId);
       matchHaptic();
-      ratedRef.current = true; // we're already navigating; skip the realtime-driven duplicate
-      router.dismissTo(status.my_role === 'driver' ? '/(tabs)/driver' : '/(tabs)/passenger');
+      ratedRef.current = true; // already shown; skip the realtime-driven duplicate
+      setComplete(true);
     } catch {
       setError('Could not end the ride. Try again.');
       setEndBusy(false);
@@ -181,6 +194,17 @@ export default function MatchedRide() {
       setError('Could not cancel. Try again.');
       setBusy(false);
     }
+  }
+
+  if (complete && status) {
+    return (
+      <RideComplete
+        name={status.other_name || (status.other_role === 'driver' ? 'your driver' : 'your passenger')}
+        place={status.drop_label ?? status.dest_label}
+        fare={fare ?? status.price_per_seat}
+        onDone={goHome}
+      />
+    );
   }
 
   const hero = (

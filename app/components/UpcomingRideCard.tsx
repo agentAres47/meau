@@ -2,14 +2,13 @@ import { useState, type ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import Animated, {
   Extrapolation,
-  FadeIn,
   interpolate,
   useAnimatedStyle,
   type SharedValue,
 } from 'react-native-reanimated';
 import { router } from 'expo-router';
 import { CalendarCheck, ChevronDown, ChevronUp } from 'lucide-react-native';
-import { colors, motion } from '../theme/tokens';
+import { colors } from '../theme/tokens';
 import type { MatchedPassenger } from '../lib/requests';
 import type { RideToken } from '../lib/rides';
 import { formatDepart } from '../lib/format';
@@ -18,6 +17,7 @@ import { Avatar } from './Avatar';
 import { ChatButton } from './BookedRide';
 import { Button } from './Button';
 import { Card } from './Card';
+import { Collapse } from './Collapse';
 
 // A driver's rides for later, at the bottom of the posting sheet. With the sheet
 // low they are one small pill; as it rises the pill melts into the full cards.
@@ -127,53 +127,55 @@ export function UpcomingRideCard({
   const Chevron = open ? ChevronUp : ChevronDown;
 
   return (
-    <Card className="gap-3">
-      <Pressable
-        onPress={() => setOpen(!open)}
-        accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
-        className="flex-row items-center gap-3 active:opacity-70"
-      >
-        <CalendarCheck color={booked ? colors.success : colors.muted} size={22} />
-        <View className="flex-1">
-          <Text className="text-text text-base font-semibold">{formatDepart(ride.depart_at)}</Text>
-          <Text className="text-muted text-xs" numberOfLines={open ? undefined : 1}>
-            {ride.origin_label} → {ride.dest_label}
-          </Text>
-          {booked ? null : <Text className="text-muted text-xs">Nobody has joined yet</Text>}
-        </View>
-        <Chevron color={colors.muted} size={18} />
-      </Pressable>
-
-      {passengers.map((p) => {
-        const name = p.passenger_name || 'Passenger';
-        return (
-          <View key={p.match_id} className="flex-row items-center gap-3">
-            <Pressable
-              onPress={() => router.push(`/ride/matched/${p.match_id}`)}
-              accessibilityRole="button"
-              className="flex-1 flex-row items-center gap-3 active:opacity-70"
-            >
-              <Avatar name={name} uri={p.passenger_photo} size={36} />
-              <View className="flex-1">
-                <Text className="text-text text-sm font-semibold" numberOfLines={1}>
-                  {name} · ₹{p.offered_price}
-                </Text>
-                <Text className="text-muted text-xs" numberOfLines={1}>
-                  Booked · tap for details
-                </Text>
-              </View>
-            </Pressable>
-            <ChatButton matchId={p.match_id} name={name} />
+    <Card>
+      <View className="gap-3">
+        <Pressable
+          onPress={() => setOpen(!open)}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: open }}
+          className="flex-row items-center gap-3 active:opacity-70"
+        >
+          <CalendarCheck color={booked ? colors.success : colors.muted} size={22} />
+          <View className="flex-1">
+            <Text className="text-text text-base font-semibold">{formatDepart(ride.depart_at)}</Text>
+            <Text className="text-muted text-xs" numberOfLines={open ? undefined : 1}>
+              {ride.origin_label} → {ride.dest_label}
+            </Text>
+            {booked ? null : <Text className="text-muted text-xs">Nobody has joined yet</Text>}
           </View>
-        );
-      })}
+          <Chevron color={colors.muted} size={18} />
+        </Pressable>
 
-      {open ? (
-        <Animated.View entering={FadeIn.duration(motion.base)}>
+        {passengers.map((p) => {
+          const name = p.passenger_name || 'Passenger';
+          return (
+            <View key={p.match_id} className="flex-row items-center gap-3">
+              <Pressable
+                onPress={() => router.push(`/ride/matched/${p.match_id}`)}
+                accessibilityRole="button"
+                className="flex-1 flex-row items-center gap-3 active:opacity-70"
+              >
+                <Avatar name={name} uri={p.passenger_photo} size={36} />
+                <View className="flex-1">
+                  <Text className="text-text text-sm font-semibold" numberOfLines={1}>
+                    {name} · ₹{p.offered_price}
+                  </Text>
+                  <Text className="text-muted text-xs" numberOfLines={1}>
+                    Booked · tap for details
+                  </Text>
+                </View>
+              </Pressable>
+              <ChatButton matchId={p.match_id} name={name} />
+            </View>
+          );
+        })}
+      </View>
+
+      <Collapse open={open}>
+        <View className="pt-3">
           <Button label="Cancel this ride" variant="secondary" loading={busy} onPress={onCancel} />
-        </Animated.View>
-      ) : null}
+        </View>
+      </Collapse>
     </Card>
   );
 }

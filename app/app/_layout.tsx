@@ -16,6 +16,7 @@ import { useDriverLive } from '../store/driverLive';
 import { supabase } from '../lib/supabase';
 import { getMyActiveToken, locksDriver } from '../lib/rides';
 import { getLastHomeTabHref } from '../lib/homeTab';
+import { useReducedMotion } from '../lib/reducedMotion';
 import {
   ensureNotificationPermission,
   routeFromData,
@@ -62,6 +63,7 @@ function useAuthGuard() {
 
 export default function RootLayout() {
   const [queryClient] = useState(() => new QueryClient());
+  const reducedMotion = useReducedMotion();
   const hydrate = useSession((s) => s.hydrate);
   const subscribe = useSession((s) => s.subscribe);
   const profileId = useSession((s) => s.profile?.id);
@@ -261,7 +263,16 @@ export default function RootLayout() {
                 animation: 'fade_from_bottom',
                 animationDuration: motion.base,
               }}
-            />
+            >
+              {/* The place search comes up over the map and goes back down. */}
+              <Stack.Screen
+                name="modal"
+                options={{
+                  animation: reducedMotion ? 'fade' : 'slide_from_bottom',
+                  animationDuration: motion.slow,
+                }}
+              />
+            </Stack>
           </QueryClientProvider>
         </BottomSheetModalProvider>
         </AlertHost>
