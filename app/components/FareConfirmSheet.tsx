@@ -3,6 +3,7 @@ import { Text } from 'react-native';
 import { BottomSheetModal, BottomSheetView } from '@gorhom/bottom-sheet';
 import { colors } from '../theme/tokens';
 import { Button } from './Button';
+import { useClosableSheet } from '../lib/useClosableSheet';
 import { PriceSlider } from './PriceSlider';
 
 type Props = {
@@ -19,9 +20,11 @@ type Props = {
 // content — no explicit snapPoints needed.
 export const FareConfirmSheet = forwardRef<ElementRef<typeof BottomSheetModal>, Props>(
   function FareConfirmSheet({ offer, onOfferChange, onConfirm, loading, error }, ref) {
+    const closable = useClosableSheet();
     return (
       <BottomSheetModal
         ref={ref}
+        {...closable}
         backgroundStyle={{ backgroundColor: colors.surface }}
         handleIndicatorStyle={{ backgroundColor: colors.glassBorder }}
       >

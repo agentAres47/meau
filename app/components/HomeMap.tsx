@@ -24,10 +24,10 @@ type Props = {
   // persistent bottom sheet (screen-specific, so it can't live in this
   // generic component).
   recenterBottomOffset?: number;
-  // Fires once the native map finishes initializing. Callers that drive the
-  // camera imperatively (animateToRegion) must wait for this — a move issued
-  // before the native map exists is silently dropped, leaving the camera at
-  // initialRegion (the "driver map is offset from my location" bug).
+  // Fires each time the native map becomes usable. Android destroys the map
+  // while another screen or tab covers it and rebuilds it after, so this can fire
+  // many times. A camera move made while there is no map is silently dropped:
+  // callers must redo theirs on every call.
   onReady?: () => void;
   // The user dragged the map. Callers that animate the camera on a timer (the
   // passenger home's search drift) use this to stop: once someone has taken
@@ -37,6 +37,14 @@ type Props = {
   // selected driver's path in the passenger's results.
   secondaryPath?: LatLng[];
 };
+
+// Android redraws a rebuilt map from the coordinates a line was first created
+// with, so a changed route needs a new line, not an updated one.
+function pathKey(path: LatLng[]) {
+  const a = path[0];
+  const b = path[path.length - 1];
+  return [path.length, a.latitude, a.longitude, b.latitude, b.longitude].join();
+}
 
 // Full-screen interactive map — the canvas the passenger home screen floats
 // its glass UI over. Static markers only (no live vehicle tracking, see
@@ -112,10 +120,10 @@ export const HomeMap = forwardRef<MapView, Props>(function HomeMap(
         toolbarEnabled={false}
       >
         {secondaryPath && secondaryPath.length > 1 ? (
-          <Polyline coordinates={secondaryPath} strokeColor={colors.success} strokeWidth={3} />
+          <Polyline key={`2:${pathKey(secondaryPath)}`} coordinates={secondaryPath} strokeColor={colors.success} strokeWidth={3} />
         ) : null}
         {path && path.length > 1 ? (
-          <Polyline coordinates={path} strokeColor={colors.accent} strokeWidth={4} />
+          <Polyline key={`1:${pathKey(path)}`} coordinates={path} strokeColor={colors.accent} strokeWidth={4} />
         ) : null}
         {currentLocation ? <CurrentLocationMarker coordinate={currentLocation} /> : null}
         {pickup ? <PickupMarker coordinate={pickup} /> : null}

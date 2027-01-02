@@ -275,7 +275,7 @@ function SearchForm({ booked, onBookingChange }: { booked: BookedRide[]; onBooki
 
   // Auto-fill pickup with the user's current location on open (Ola/Uber/
   // Google Maps behavior — the user should only need to choose a
-  // destination). Also centers the map + drops the "you are here" marker.
+  // destination). The camera effect below then centers the map on it.
   // Silently falls back to leaving pickup empty for manual selection if
   // permission is denied or location can't be resolved — never blocks the
   // screen. Reads the draft store's live state (not the closed-over
@@ -290,20 +290,15 @@ function SearchForm({ booked, onBookingChange }: { booked: BookedRide[]; onBooki
       const draft = useRideDraft.getState();
       if (!draft.origin && !draft.dest) {
         useRideDraft.getState().setPlace('origin', p);
-        mapRef.current?.animateToRegion(
-          { latitude: p.latitude, longitude: p.longitude, latitudeDelta: 0.03, longitudeDelta: 0.03 },
-          600
-        );
       }
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Camera + route preview follow whichever of pickup/drop are set — but only
-  // while composing. Once a search is underway the choreography owns the
-  // camera, and a stray re-frame here would fight it.
+  // Route preview, only while composing.
   useEffect(() => {
     if (phase !== 'idle') return;
+    setFormError(null); // "Set your drop" is stale once a place changes
     let current = true; // a slow reply for the previous drop must not win
     if (pickup && drop) {
       getRoute(pickup, drop).then((r) => {
@@ -311,15 +306,8 @@ function SearchForm({ booked, onBookingChange }: { booked: BookedRide[]; onBooki
         setOffer(suggestedPrice(r.distanceKm));
         setRoute(r);
       });
-      mapRef.current?.animateToRegion(regionFor(pickup, drop), 700);
     } else {
       setRoute(null);
-      if (pickup) {
-        mapRef.current?.animateToRegion(
-          { latitude: pickup.latitude, longitude: pickup.longitude, latitudeDelta: 0.02, longitudeDelta: 0.02 },
-          600
-        );
-      }
     }
     return () => {
       current = false;
@@ -390,6 +378,21 @@ function SearchForm({ booked, onBookingChange }: { booked: BookedRide[]; onBooki
       clearTimeout(timer);
     };
   }, [phase, pickup]);
+
+  // The camera follows whichever of pickup/drop are set, and only while
+  // composing: once a search is underway the choreography owns the camera.
+  // `mapReady` counts, so a move lost while the location picker covered the map
+  // is made again when the map is back (see HomeMap's onReady).
+  const [mapReady, setMapReady] = useState(0);
+  useEffect(() => {
+    if (!mapReady || phase !== 'idle' || !pickup) return;
+    mapRef.current?.animateToRegion(
+      drop
+        ? regionFor(pickup, drop)
+        : { latitude: pickup.latitude, longitude: pickup.longitude, latitudeDelta: 0.02, longitudeDelta: 0.02 },
+      700
+    );
+  }, [mapReady, phase, pickup, drop]);
 
   function pickWhen() {
     whenSheetRef.current?.present();
@@ -517,15 +520,13 @@ function SearchForm({ booked, onBookingChange }: { booked: BookedRide[]; onBooki
 
   function toggle(tokenId: string) {
     selectionHaptic();
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(tokenId)) next.delete(tokenId);
-      else next.add(tokenId);
-      return next;
-    });
-    // The map is the preview: tapping a card draws that driver's route on the
-    // one map already on screen.
-    setPreviewToken((prev) => (prev === tokenId ? null : tokenId));
+    const next = new Set(selected);
+    const removed = next.delete(tokenId);
+    if (!removed) next.add(tokenId);
+    setSelected(next);
+    // The map is the preview: it draws the driver just picked. Unpicking one goes
+    // back to another picked driver, never to one who isn't picked.
+    setPreviewToken(removed ? ([...next].pop() ?? null) : tokenId);
   }
 
   // F3 — fan out to every selected driver at once; the first to accept wins and
@@ -643,6 +644,7 @@ function SearchForm({ booked, onBookingChange }: { booked: BookedRide[]; onBooki
         secondaryPath={previewPath as LatLng[] | undefined}
         mapPadding={mapPadding}
         recenterBottomOffset={dockFootprint + sheetHeight + spacing.md}
+        onReady={() => setMapReady((n) => n + 1)}
         onUserPan={() => {
           userPanned.current = true;
         }}

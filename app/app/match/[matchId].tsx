@@ -323,6 +323,8 @@ export default function MatchChat() {
           className="flex-1"
           contentContainerClassName="px-4 py-4 gap-2"
           onContentSizeChange={scrollToEnd}
+          // The keyboard shrinks the list from below, which hid the newest messages.
+          onLayout={() => listRef.current?.scrollToEnd({ animated: false })}
           ListHeaderComponent={
             <View className="flex-row items-center gap-2 bg-surface2 rounded-xl px-3 py-2 mb-2">
               <ShieldCheck color={colors.success} size={16} />
@@ -404,8 +406,8 @@ function RideMatchedCard({ meta }: { meta: ChatMeta }) {
   return (
     <View className="self-stretch bg-surface2 rounded-2xl px-4 py-3 my-1 gap-2">
       <Text className="text-text text-sm font-semibold">Ride Matched</Text>
-      <Row label="From" value={meta.origin_label} />
-      <Row label="To" value={meta.dest_label} />
+      <Row label="Pickup" value={meta.origin_label} />
+      <Row label="Drop" value={meta.dest_label} />
       {meta.depart_at ? <Row label="Driver leaves" value={formatDepart(meta.depart_at)} /> : null}
       {meta.fare != null ? <Row label="Fare" value={`₹${meta.fare}`} /> : null}
     </View>

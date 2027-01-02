@@ -25,6 +25,8 @@ export default function LocationPicker() {
 
   const [query, setQuery] = useState('');
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
+  const [search, setSearch] = useState<'loading' | 'done' | 'failed'>('done');
+  const [attempt, setAttempt] = useState(0); // bumped to search the same words again
   const [recent, setRecent] = useState<Place[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -44,16 +46,19 @@ export default function LocationPicker() {
       return;
     }
     let current = true;
+    setSearch('loading');
     const t = setTimeout(() => {
       void placesAutocomplete(query, bias).then((items) => {
-        if (current) setSuggestions(items);
+        if (!current) return;
+        setSuggestions(items ?? []);
+        setSearch(items ? 'done' : 'failed');
       });
     }, 300);
     return () => {
       current = false;
       clearTimeout(t);
     };
-  }, [query, bias]);
+  }, [query, bias, attempt]);
 
   async function pick(place: Place | null) {
     if (!place) {
@@ -172,11 +177,23 @@ export default function LocationPicker() {
             </Pressable>
           )}
           ListEmptyComponent={
-            query.trim().length >= 3 ? (
+            query.trim().length < 3 ? undefined : search === 'loading' ? (
+              <ActivityIndicator color={colors.accent} className="pt-6" />
+            ) : search === 'failed' ? (
+              <Pressable
+                onPress={() => setAttempt((n) => n + 1)}
+                accessibilityRole="button"
+                className="pt-6 active:opacity-60"
+              >
+                <Text className="text-danger text-sm text-center">
+                  Couldn't search. Check your connection and tap to try again.
+                </Text>
+              </Pressable>
+            ) : (
               <Text className="text-muted text-sm text-center pt-6">
-                No matches yet. Try another spelling, or use your current location.
+                No places found. Try another spelling, or use your current location.
               </Text>
-            ) : undefined
+            )
           }
         />
       )}

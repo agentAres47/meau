@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ElementRef } from 'react';
-import { View, Text, ScrollView, Pressable, ActivityIndicator } from 'react-native';
+import { View, Text, ScrollView, Pressable, ActivityIndicator, BackHandler } from 'react-native';
 import { Alert } from '../../components/AppAlert';
-import { router, useFocusEffect } from 'expo-router';
+import { router, Stack, useFocusEffect } from 'expo-router';
 import { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { ChevronLeft, CalendarClock, Circle, MapPin, Clock, Pause, Play, Trash2 } from 'lucide-react-native';
 import { Screen } from '../../components/Screen';
@@ -107,6 +107,7 @@ export default function Routines() {
 
   return (
     <Screen edges={['top', 'bottom']}>
+      <Stack.Screen options={{ gestureEnabled: true }} />
       <View className="px-4 pt-2 pb-2 flex-row items-center">
         <Pressable
           onPress={() => router.back()}
@@ -224,6 +225,31 @@ function RoutineComposer({ onCancel, onSaved }: { onCancel: () => void; onSaved:
       .catch(() => {}); // save() looks it up again
   }, [profile?.id]);
 
+  // The form is not its own screen, so Back would leave Routines altogether and
+  // lose what was typed. It does the same as the arrow instead.
+  const leave = useCallback(() => {
+    if (busy) return;
+    const discard = () => {
+      reset(); // the Driver tab shares this pickup and drop
+      onCancel();
+    };
+    if (!dest && !time) return discard();
+    Alert.alert('Discard this routine?', "What you filled in won't be saved.", [
+      { text: 'Keep editing', style: 'cancel' },
+      { text: 'Discard', style: 'destructive', onPress: discard },
+    ]);
+  }, [busy, dest, time, reset, onCancel]);
+
+  useFocusEffect(
+    useCallback(() => {
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        leave();
+        return true;
+      });
+      return () => sub.remove();
+    }, [leave])
+  );
+
   function toggleDay(d: number) {
     selectionHaptic();
     setDays((prev) => (prev.includes(d) ? prev.filter((x) => x !== d) : [...prev, d]));
@@ -268,9 +294,11 @@ function RoutineComposer({ onCancel, onSaved }: { onCancel: () => void; onSaved:
 
   return (
     <Screen edges={['top', 'bottom']}>
+      {/* iPhone's swipe-back would leave Routines the same way. */}
+      <Stack.Screen options={{ gestureEnabled: false }} />
       <View className="px-4 pt-2 pb-2 flex-row items-center">
         <Pressable
-          onPress={onCancel}
+          onPress={leave}
           accessibilityRole="button"
           className="w-10 h-10 -ml-2 items-center justify-center active:opacity-60"
         >

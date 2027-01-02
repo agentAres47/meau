@@ -10,19 +10,20 @@ export type Suggestion = { placeId: string; label: string };
 
 // Places Autocomplete (REST — works in Expo Go). Biased to India, and to the
 // user's location when provided (so "Amity" surfaces the nearest campus first).
+// null = the search itself failed, which is not the same as finding nothing.
 export async function placesAutocomplete(
   query: string,
   bias?: { latitude: number; longitude: number }
-): Promise<Suggestion[]> {
-  if (!KEY || query.trim().length < 3) return [];
+): Promise<Suggestion[] | null> {
+  if (!KEY) return null;
   try {
     const loc = bias ? `&location=${bias.latitude},${bias.longitude}&radius=30000` : '';
     const url = `${BASE}/place/autocomplete/json?input=${encodeURIComponent(query)}&components=country:in${loc}&key=${KEY}`;
     const res = await fetch(url).then((r) => r.json());
-    if (res.status !== 'OK') return [];
+    if (res.status !== 'OK' && res.status !== 'ZERO_RESULTS') return null;
     return (res.predictions ?? []).map((p: any) => ({ placeId: p.place_id, label: p.description }));
   } catch {
-    return [];
+    return null;
   }
 }
 

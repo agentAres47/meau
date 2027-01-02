@@ -25,12 +25,12 @@ import { matchHaptic, selectionHaptic } from '../lib/haptics';
 export function IncomingRequests({
   driverId,
   onMatched,
-  onArrive,
+  onWaiting,
   children,
 }: {
   driverId: string;
   onMatched: () => void;
-  onArrive?: () => void; // the first request just showed up
+  onWaiting?: (waiting: boolean) => void; // the first request showed up, or the last one is gone
   children?: ReactNode; // shown below the requests, only while there are some
 }) {
   const [incoming, setIncoming] = useState<Incoming[]>([]);
@@ -57,7 +57,7 @@ export function IncomingRequests({
 
   const waiting = incoming.length > 0;
   useEffect(() => {
-    if (waiting) onArrive?.();
+    onWaiting?.(waiting);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [waiting]);
 

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ElementRef } fr
 import { View, Text, Pressable } from 'react-native';
 import { Alert } from '../../components/AppAlert';
 import { router, useFocusEffect } from 'expo-router';
+import { useSharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import BottomSheet, { BottomSheetScrollView, BottomSheetModal } from '@gorhom/bottom-sheet';
 import type MapView from 'react-native-maps';
@@ -31,7 +32,7 @@ import { getMatchedPassengers, subscribeMatchedRequests, type MatchedPassenger }
 import { decodeRoute, currentPlace, getRoute, suggestedPrice, type Place, type Route } from '../../lib/maps';
 import { formatDepart, ridesClash } from '../../lib/format';
 import { useWhenDue } from '../../lib/useWhenDue';
-import { UpcomingRideCard } from '../../components/UpcomingRideCard';
+import { UpcomingRideCard, UpcomingRides } from '../../components/UpcomingRideCard';
 
 // Map-first driver home (PRODUCT_MEMORY "Driver Mode": the map remains, the
 // sheet transforms — this tab should feel like the same stitched surface as
@@ -46,7 +47,9 @@ import { UpcomingRideCard } from '../../components/UpcomingRideCard';
 // drawer for the one remaining choice (seats, not price — price is
 // auto-suggested from distance, same as before, just not editable here).
 const DEFAULT_REGION = { latitude: 19.076, longitude: 72.8777, latitudeDelta: 0.15, longitudeDelta: 0.15 };
-const SHEET_SNAP_POINTS = [220, 560];
+const SHEET_LOW = 220;
+const SHEET_HIGH = 560;
+const PILL = 28; // extra room for the upcoming-rides pill
 
 function regionFor(a: { latitude: number; longitude: number }, b: { latitude: number; longitude: number }) {
   return {
@@ -167,10 +170,15 @@ export default function Driver() {
   // the collapsed snap the Cancel button sat below the fold, hidden behind the
   // dock with nothing signalling the sheet could be dragged up.
   const sheetRef = useRef<ElementRef<typeof BottomSheet>>(null);
-  const hasUpcoming = upcoming.length > 0;
   useEffect(() => {
-    sheetRef.current?.snapToIndex(token || hasUpcoming ? 1 : 0);
-  }, [token, hasUpcoming]);
+    sheetRef.current?.snapToIndex(token ? 1 : 0);
+  }, [token]);
+
+  // Bookings for later wait under the posting form as a pill (UpcomingRides), so
+  // they never push the map or the form out of view.
+  const hasUpcoming = upcoming.length > 0;
+  const sheetPosition = useSharedValue(0);
+  const [raised, setRaised] = useState(false);
 
   // --- Map-first presentation ---
   const mapRef = useRef<MapView>(null);
@@ -180,8 +188,9 @@ export default function Driver() {
   // The Driver tab mounts lazily (first tab switch), so its native map is often
   // still initializing when currentLocation/origin resolve — a camera move then
   // is dropped, stranding the view at DEFAULT_REGION. Gate the camera effect on
-  // this and it re-runs the move the moment the map is ready.
-  const [mapReady, setMapReady] = useState(false);
+  // this and it re-runs the move the moment the map is ready. It counts, because
+  // Android rebuilds the map after another screen covered it (see HomeMap).
+  const [mapReady, setMapReady] = useState(0);
 
   useEffect(() => {
     currentPlace().then(setCurrentLocation);
@@ -232,6 +241,7 @@ export default function Driver() {
     let current = true;
     // Never allow the previous endpoints' route to be submitted while the new
     // route is still resolving.
+    setFormError(null); // "Set your drop" is stale once a place changes
     setRoute(null);
     if (!origin || !dest) {
       return () => {
@@ -280,7 +290,8 @@ export default function Driver() {
 
   async function openSeatsConfirm() {
     setFormError(null);
-    if (!origin || !dest) return setFormError('Set your pickup and destination.');
+    if (!origin) return setFormError('Set your pickup.');
+    if (!dest) return setFormError('Set your drop.');
     const time = now ? new Date() : when;
     const clash = upcoming.find((u) => ridesClash(u.ride.depart_at, time));
     if (clash) return setFormError(`You already have a ride at ${formatDepart(clash.ride.depart_at)}.`);
@@ -330,20 +341,31 @@ export default function Driver() {
   const dockFootprint = insets.bottom + DOCK_MARGIN + DOCK_HEIGHT + spacing.md;
   const topOffset = insets.top + spacing.md;
 
+  const posting = !!profile?.is_driver_verified && !loading && !loadError && !token;
+  const sheetLow = posting && hasUpcoming ? SHEET_LOW + PILL : SHEET_LOW;
+
   // Stable object/array identities — recreating either every render makes
   // react-native-maps re-apply them via the native bridge on every re-render
   // (subscriptions, focus effects fire often), a real jank source.
   const mapPadding = useMemo(
     () => ({
       top: topOffset + headerHeight + spacing.md,
-      bottom: dockFootprint + SHEET_SNAP_POINTS[0],
+      bottom: dockFootprint + sheetLow,
       left: 0,
       right: 0,
     }),
-    [topOffset, headerHeight, dockFootprint]
+    [topOffset, headerHeight, dockFootprint, sheetLow]
   );
 
-  const posting = !!profile?.is_driver_verified && !loading && !loadError && !token;
+  // While posting, the open sheet stops below the pickup/drop card: the form is
+  // useless with those two covered. The rest of it scrolls.
+  const [sheetSpace, setSheetSpace] = useState(0);
+  const roomBelowCard = sheetSpace - topOffset - headerHeight - spacing.md;
+  const sheetHigh =
+    posting && sheetSpace && headerHeight
+      ? Math.round(Math.min(SHEET_HIGH, Math.max(sheetLow + 40, roomBelowCard)))
+      : SHEET_HIGH;
+  const snapPoints = useMemo(() => [sheetLow, sheetHigh], [sheetLow, sheetHigh]);
   // Memoized on route.encoded (not on every render) — same reason as `path`
   // above: decodeRoute allocates a new array each call.
   const draftPath = useMemo(() => (route ? decodeRoute(route.encoded) : undefined), [route?.encoded]);
@@ -353,7 +375,6 @@ export default function Driver() {
 
   const upcomingCards = hasUpcoming ? (
     <View className="gap-3">
-      <Text className="text-text text-base font-semibold">Your upcoming rides</Text>
       {upcoming.map((u) => (
         <UpcomingRideCard
           key={u.ride.id}
@@ -385,8 +406,8 @@ export default function Driver() {
         drop={mapDrop}
         path={mapPath}
         mapPadding={mapPadding}
-        recenterBottomOffset={dockFootprint + SHEET_SNAP_POINTS[0] + spacing.md}
-        onReady={() => setMapReady(true)}
+        recenterBottomOffset={dockFootprint + sheetLow + spacing.md}
+        onReady={() => setMapReady((n) => n + 1)}
       />
 
       {/* Floating header — pickup/drop picker while posting (the literal same
@@ -427,11 +448,17 @@ export default function Driver() {
 
       {/* Persistent sheet — same non-modal BottomSheet + dock-clearance pattern
           as passenger.tsx. Content transforms per state; the map never remounts. */}
-      <View pointerEvents="box-none" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: dockFootprint }}>
+      <View
+        pointerEvents="box-none"
+        style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: dockFootprint }}
+        onLayout={(e) => setSheetSpace(e.nativeEvent.layout.height)}
+      >
         <BottomSheet
           ref={sheetRef}
-          snapPoints={SHEET_SNAP_POINTS}
+          snapPoints={snapPoints}
           index={0}
+          animatedIndex={sheetPosition}
+          onAnimate={(_, to) => setRaised(to === 1)}
           enableDynamicSizing={false}
           enablePanDownToClose={false}
           backgroundStyle={{
@@ -478,7 +505,12 @@ export default function Driver() {
                   busy={busy === token.id}
                   error={cancelError}
                 />
-                {upcomingCards}
+                {upcomingCards ? (
+                  <View className="gap-3">
+                    <Text className="text-text text-base font-semibold">Your upcoming rides</Text>
+                    {upcomingCards}
+                  </View>
+                ) : null}
               </>
             ) : (
               <View className="gap-4">
@@ -486,14 +518,10 @@ export default function Driver() {
                 <IncomingRequests
                   driverId={profile.id}
                   onMatched={refresh}
-                  onArrive={() => sheetRef.current?.snapToIndex(1)}
+                  onWaiting={(waiting) => sheetRef.current?.snapToIndex(waiting ? 1 : 0)}
                 >
-                  {hasUpcoming ? null : (
-                    <Text className="text-text text-base font-semibold mt-3">Or post a new ride</Text>
-                  )}
+                  <Text className="text-text text-base font-semibold mt-3">Or post a new ride</Text>
                 </IncomingRequests>
-                {upcomingCards}
-                {hasUpcoming ? <Text className="text-text text-base font-semibold mt-3">Post another ride</Text> : null}
                 <View className="gap-2">
                   <Text className="text-sm text-muted">When</Text>
                   <View className="flex-row items-center gap-2">
@@ -516,6 +544,17 @@ export default function Driver() {
                 {formError ? <Text className="text-danger text-sm">{formError}</Text> : null}
 
                 <Button label="Start ride" onPress={openSeatsConfirm} />
+
+                {upcomingCards ? (
+                  <UpcomingRides
+                    rides={upcoming}
+                    progress={sheetPosition}
+                    raised={raised}
+                    onToggle={() => sheetRef.current?.snapToIndex(raised ? 0 : 1)}
+                  >
+                    {upcomingCards}
+                  </UpcomingRides>
+                ) : null}
 
                 {/* F4 — for the trip they make every day, so they stop posting
                     it by hand every morning. */}

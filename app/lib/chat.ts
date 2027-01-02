@@ -1,7 +1,7 @@
 import { supabase, subscribeRows } from './supabase';
 import { logDbError } from './dbError';
 import { formatDepart } from './format';
-import { getMatchOfferedPrice } from './match';
+import { getMatchOfferedPrice, getMatchStatus } from './match';
 
 export type ChatMeta = {
   kind: 'ride' | 'autopool';
@@ -29,8 +29,18 @@ export async function getChatMeta(matchId: string): Promise<ChatMeta | null> {
   if (error) throw new Error('Could not open this chat.');
   const row = data?.[0];
   if (!row) return null;
-  const fare = row.kind === 'ride' ? await getMatchOfferedPrice(matchId) : null;
-  return { ...row, fare } as ChatMeta;
+  if (row.kind !== 'ride') return { ...row, fare: null } as ChatMeta;
+  const [fare, ride] = await Promise.all([
+    getMatchOfferedPrice(matchId),
+    getMatchStatus(matchId).catch(() => null), // the chat still opens without it
+  ]);
+  // The passenger's own pickup and drop, not where the driver's trip starts and ends.
+  return {
+    ...row,
+    fare,
+    origin_label: ride?.pickup_label ?? row.origin_label,
+    dest_label: ride?.drop_label ?? row.dest_label,
+  } as ChatMeta;
 }
 
 export function matchSummary(meta: ChatMeta): string {

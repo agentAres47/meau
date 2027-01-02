@@ -3,6 +3,7 @@ import { View, Text } from 'react-native';
 import { BottomSheetModal, BottomSheetView } from '@gorhom/bottom-sheet';
 import { colors } from '../theme/tokens';
 import { Button } from './Button';
+import { useClosableSheet } from '../lib/useClosableSheet';
 import { Stepper } from './Stepper';
 
 type Props = {
@@ -19,9 +20,11 @@ type Props = {
 // used elsewhere), the driver just confirms how many seats are open.
 export const SeatsConfirmSheet = forwardRef<ElementRef<typeof BottomSheetModal>, Props>(
   function SeatsConfirmSheet({ seats, onSeatsChange, maxSeats, onConfirm, loading, error }, ref) {
+    const closable = useClosableSheet();
     return (
       <BottomSheetModal
         ref={ref}
+        {...closable}
         backgroundStyle={{ backgroundColor: colors.surface }}
         handleIndicatorStyle={{ backgroundColor: colors.glassBorder }}
       >
